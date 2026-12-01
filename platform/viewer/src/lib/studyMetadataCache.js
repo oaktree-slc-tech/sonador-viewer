@@ -69,3 +69,41 @@ export function purgeAllStudyMetadata() {
   studies.purgeStudyMetadataPromises();
   utils.studyMetadataManager.purge();
 }
+
+
+export async function refreshStudyMetadata({ server, StudyInstanceUID }) {
+  // Re-read one study's metadata from the server, for the study-list tab after a re-index
+  // (ohif-viewers#178). Resolves when the fresh retrieval has landed.
+  //
+  // `force_fetch` skips both the memoised promise and the offline replay, and the new promise
+  // replaces the memo, so the next `loadStudies` call (which passes no options) receives it.
+  // `studyMetadataManager` is cleared first because it inserts only when the study is absent.
+  // Display sets are left in place, as in purgeAllStudyMetadata: nothing was deleted.
+  //
+  // Nothing here writes to offline storage. A saved offline copy keeps the metadata it was saved
+  // with; only this one retrieval bypasses it.
+  //
+  // A rejected promise left in the memo would fail every later load of the study, so on failure
+  // it is removed before the error is rethrown; the next load then takes the normal path,
+  // including the offline replay.
+
+  utils.studyMetadataManager.remove(StudyInstanceUID);
+
+  try {
+    return await studies.retrieveStudyMetadata(server, StudyInstanceUID, undefined, false, { force_fetch: true });
+  } catch (err) {
+    studies.deleteStudyMetadataPromise(StudyInstanceUID);
+    throw err;
+  }
+}
+
+
+export function dropStudyMetadataMemo({ StudyInstanceUID }) {
+  // Drop one study's memoised metadata promise, for the viewer tab after a re-index
+  // (ohif-viewers#178). The next retrieval in this tab follows the normal policy: the server, or
+  // the saved payload when the study has a complete offline copy.
+  //
+  // `studyMetadataManager` and the display sets are left alone: an open viewer reads from them.
+
+  studies.deleteStudyMetadataPromise(StudyInstanceUID);
+}

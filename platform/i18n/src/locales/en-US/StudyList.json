@@ -57,6 +57,8 @@
   "Posted": "Posted",
   "Processing": "Processing",
   "Queued": "Queued",
+  "Re-index Series": "Re-index Series",
+  "Re-index Study": "Re-index Study",
   "Remove": "Remove",
   "Remove all offline studies?": "Remove all offline studies?",
   "Remove Comment": "Remove Comment",

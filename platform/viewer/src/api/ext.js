@@ -297,6 +297,59 @@ export const removeSeries = (server, seriesId) => {
 }
 
 
+const _reindexResource = async (server, resourceType, resourceId) => {
+  // Repair the imaging server's resource cache for a study or series (ohif-viewers#178,
+  // orthanc-sonador#66). reindexStudy and reindexSeries below are the only entry points.
+  //
+  // The endpoint answers directly; there is no redirect to follow. It is synchronous and answers
+  // after the repair has committed. A study re-index can partly succeed: it then answers 500 with
+  // every operation listed, which the caller reads from `body`. Unlike removal, a 404 is a failure
+  // here: it means the resource is not on the imaging server.
+  const url = urlUtil.urlJoin(server.wadoRoot, resourceType, resourceId, 'index');
+
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${getAuthToken()}` },
+  });
+
+  if (response.ok) {
+    return response.json();
+  }
+
+  // Read as text, as _removeResource does: a 403 from the authorization plugin and a 500 from the
+  // plugin do not share a content type.
+  let body;
+  try {
+    body = await response.text();
+  } catch (err) {
+    body = undefined;
+  }
+
+  const error = new Error(`Unable to re-index ${resourceType}=${resourceId} (HTTP ${response.status})`);
+  error.url = url;
+  error.status = response.status;
+  error.body = body;
+
+  throw error;
+}
+
+
+export const reindexStudy = (server, studyId) => {
+  // Re-index a study's patient, the study and every series of the study in the resource cache.
+  // Changes no DICOM data.
+
+  return _reindexResource(server, 'studies', studyId);
+}
+
+
+export const reindexSeries = (server, seriesId) => {
+  // Re-index a series' patient, its study and the series in the resource cache. Changes no DICOM
+  // data.
+
+  return _reindexResource(server, 'series', seriesId);
+}
+
+
 export const fetchStudyWorklists = (server, studyId) => {
   // Retrieve the worklist items assigned to the provided study. Each item carries its
   // reviewer-facing Meta (RequestedProcedure, PerformedProcedure and the per-transition

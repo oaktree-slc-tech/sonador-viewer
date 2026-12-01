@@ -40,6 +40,7 @@ import { _getStudyDescriptor } from '../StudyListNG/components/SelectAndSettings
 
 import RemoveResourceConfirm from '../StudyListNG/components/RemoveResourceConfirm/RemoveResourceConfirm';
 import useLocalCacheVersion from '../StudyListNG/hooks/useLocalCacheVersion';
+import useReindexResource from '../StudyListNG/hooks/useReindexResource';
 import useRemoveResource from '../StudyListNG/hooks/useRemoveResource';
 
 import Comments from './components/Comments/Comments';
@@ -303,6 +304,7 @@ export default function StudyItemExpandedNG({ studyId,  study }) {
   // naming the series the user actually picked even if selection moves underneath it.
   const [pendingSeriesRemoval, setPendingSeriesRemoval] = useState(null);
   const { isRemoving, removeSeriesResource } = useRemoveResource();
+  const { reindexSeriesResource } = useReindexResource();
 
   const handleConfirmRemoveSeries = async () => {
     const descriptor = pendingSeriesRemoval;
@@ -494,6 +496,8 @@ export default function StudyItemExpandedNG({ studyId,  study }) {
               onSaveSeriesOffline={handleSaveSeriesOffline}
               onRemoveSeriesOffline={handleRemoveSeriesOffline}
               onRemoveSeries={() => setPendingSeriesRemoval(seriesDescriptor)}
+              seriesCanReindex={!!activeServer?.perms?.is_superuser}
+              onReindexSeries={() => reindexSeriesResource(activeServer, seriesDescriptor)}
               onSeriesActionsOpen={resolveSeriesAcl}
             />
             
