@@ -8,7 +8,7 @@
 // NAMING, and it is the whole design risk of #130: this menu now carries BOTH "Remove Offline
 // Storage" and "Remove Series". The first evicts a copy from this browser and is reversible; the
 // second destroys the data on the imaging server and is not. They are kept apart by grouping (the
-// offline pair sits with Download Series, the server removal is last), by icon (offline-cache vs
+// offline pair sits with Download Series, the server removal is below a rule), by icon (offline-cache vs
 // trash), by styling (only the server removal is destructive), by the absence of the word "Delete"
 // on the offline item, and by the confirmation only the server removal raises (#130 AR-1).
 //
@@ -41,12 +41,14 @@ import {
 import { ReactComponent as AddCircleIcon } from '@ohif/ui/src/elements/Svg/svgs/add-circle.svg';
 import { ReactComponent as DownloadIcon } from '@ohif/ui/src/elements/Svg/svgs/cloud-download.svg';
 import { ReactComponent as OfflineCacheIcon } from '@ohif/ui/src/elements/Icon/icons/offline-cache.svg';
+import { ReactComponent as ReindexIcon } from '@ohif/ui/src/elements/Svg/svgs/reload-circle.svg';
 import { ReactComponent as TrashBinIcon } from '@ohif/ui/src/elements/Svg/svgs/trash-bin.svg';
 
 import { fetchDownloadSeries } from '../../api/ext';
 import useResourceAclPermissions from '../../hooks/useResourceAclPermissions';
 import RemoveResourceConfirm from '../studyList/StudyListNG/components/RemoveResourceConfirm/RemoveResourceConfirm';
 import useLocalCacheVersion from '../studyList/StudyListNG/hooks/useLocalCacheVersion';
+import useReindexResource from '../studyList/StudyListNG/hooks/useReindexResource';
 import useRemoveResource from '../studyList/StudyListNG/hooks/useRemoveResource';
 
 import radixStyles from '../../styles/radixUi.module.scss';
@@ -98,6 +100,7 @@ export default function SeriesActionsMenu({
 
   const [confirming, setConfirming] = useState(false);
   const { isRemoving, removeSeriesResource } = useRemoveResource();
+  const { reindexSeriesResource } = useReindexResource();
 
   // Offline-cache state for this series (ohif-viewers#130, AR-3). Read synchronously at render --
   // both of these exist precisely so a render path never has to await IndexedDB -- and kept live
@@ -235,22 +238,43 @@ export default function SeriesActionsMenu({
     });
   }
 
+  // Administrators only (ohif-viewers#178, FR-4): a superuser attached to the active server. The
+  // viewer's study tree is not rebuilt afterwards and onSeriesRemoved is not called: a re-index
+  // changes no DICOM resource (FR-9).
+  // Placed after Remove Series, at the bottom of the menu.
+  if (activeServer?.perms?.is_superuser) {
+    actions.push({
+      id: 'reindex-series',
+      label: t('Re-index Series'),
+      Icon: ReindexIcon,
+      onSelect: () => reindexSeriesResource(activeServer, descriptor, { inViewer: true }),
+    });
+  }
+
+  // A rule above the bottom group (Remove Series, Re-index Series) when anything sits above it
+  const bottomGroup = actions.findIndex(({ id }) => id === 'remove-series' || id === 'reindex-series');
+  if (bottomGroup > 0) {
+    actions[bottomGroup] = { ...actions[bottomGroup], separatorBefore: true };
+  }
+
   // No permitted action means no trigger at all — not a disabled button, not an empty menu.
   if (!SeriesInstanceUID || (!actions.length && !contextActions.length)) {
     return null;
   }
 
-  const renderItem = ({ id, label, Icon, destructive, onSelect }) => (
-    <DropdownMenu.Item
-      key={id}
-      className={classNames(radixStyles.DropdownItem, styles.item, {
-        [styles.itemDestructive]: destructive,
-      })}
-      onSelect={onSelect}
-    >
-      <Icon className={classNames(radixStyles.icon15x, radixStyles.DropDownSvgIcon)} />
-      <span>{label}</span>
-    </DropdownMenu.Item>
+  const renderItem = ({ id, label, Icon, destructive, onSelect, separatorBefore }) => (
+    <React.Fragment key={id}>
+      {separatorBefore && <DropdownMenu.Separator className={radixStyles.Separator} />}
+      <DropdownMenu.Item
+        className={classNames(radixStyles.DropdownItem, styles.item, {
+          [styles.itemDestructive]: destructive,
+        })}
+        onSelect={onSelect}
+      >
+        <Icon className={classNames(radixStyles.icon15x, radixStyles.DropDownSvgIcon)} />
+        <span>{label}</span>
+      </DropdownMenu.Item>
+    </React.Fragment>
   );
 
   return (

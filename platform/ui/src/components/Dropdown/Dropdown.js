@@ -44,19 +44,21 @@ function Dropdown({ Button, options, onClick, position = 'left' }) {
       {isOpen &&
         createPortal(
           <div ref={dropdownRef} className={styles.dropdown} style={style}>
-            {options.map(({ id, Label, onClick }) => {
+            {options.map(({ id, Label, onClick, separatorBefore }) => {
               return (
-                <button
-                  key={id}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onClick(e);
-                    setIsOpen(false);
-                  }}
-                  className={styles.option}
-                >
-                  <Label />
-                </button>
+                <React.Fragment key={id}>
+                  {separatorBefore && <hr className={styles.separator} />}
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onClick(e);
+                      setIsOpen(false);
+                    }}
+                    className={styles.option}
+                  >
+                    <Label />
+                  </button>
+                </React.Fragment>
               );
             })}
           </div>,
@@ -75,6 +77,8 @@ Dropdown.propTypes = {
       id: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
       Label: PropTypes.func,
       onClick: PropTypes.func,
+      /** Draws a horizontal rule above the option */
+      separatorBefore: PropTypes.bool,
     })
   ).isRequired,
   onClick: PropTypes.func,

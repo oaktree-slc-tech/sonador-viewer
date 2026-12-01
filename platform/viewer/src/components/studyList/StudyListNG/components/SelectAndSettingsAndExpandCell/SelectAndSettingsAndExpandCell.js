@@ -25,6 +25,7 @@ import { ReactComponent as OfflineCacheIcon } from '@ohif/ui/src/elements/Icon/i
 import { ReactComponent as TrashBinIcon } from '@ohif/ui/src/elements/Svg/svgs/trash-bin.svg';
 import { ReactComponent as DotsIcon } from '@ohif/ui/src/elements/Svg/svgs/dots.svg';
 import { ReactComponent as EyeIcon } from '@ohif/ui/src/elements/Svg/svgs/eye.svg';
+import { ReactComponent as ReindexIcon } from '@ohif/ui/src/elements/Svg/svgs/reload-circle.svg';
 import { ReactComponent as ShareIcon } from '@ohif/ui/src/elements/Svg/svgs/share.svg';
 
 import { fetchDownloadStudies, fetchStudyAclPermissions } from '../../../../../api/ext';
@@ -35,6 +36,7 @@ import CreateWorklistModal from '../CreateWorklistModal/CreateWorklistModal';
 import RemoveResourceConfirm from '../RemoveResourceConfirm/RemoveResourceConfirm';
 import StudiesTableShareModal from '../StudiesTableShareModal/StudiesTableShareModal';
 import useLocalCacheVersion from '../../hooks/useLocalCacheVersion';
+import useReindexResource from '../../hooks/useReindexResource';
 import useRemoveResource, { REMOVAL_SETTLE_MS } from '../../hooks/useRemoveResource';
 import {
   _getStudyInstanceUID,
@@ -44,6 +46,10 @@ import {
 
 import tableStyles from '../StudiesTable/StudiesTable.module.scss';
 import styles from './SelectAndSettingsAndExpandCell.module.scss';
+
+
+// Row-menu options grouped at the bottom of the menu, below a rule
+const BOTTOM_GROUP_OPTIONS = ['remove-study', 'reindex-study'];
 
 
 export default function SelectAndSettingsAndExpandCell({ row  }) {
@@ -91,6 +97,11 @@ export default function SelectAndSettingsAndExpandCell({ row  }) {
   const [removalOutcome, setRemovalOutcome] = useState(null);
 
   const { isRemoving, removeStudyResource, refreshStudyList } = useRemoveResource();
+  const { reindexStudyResource } = useReindexResource();
+
+  // Re-index is offered to administrators only: a superuser attached to the active server, which
+  // is exactly who the endpoint authorizes (ohif-viewers#178, FR-4). No resource-acl request.
+  const canReindex = !!activeServer?.perms?.is_superuser;
 
   const { appConfig } = useContext(AppContext);
 
@@ -192,8 +203,8 @@ export default function SelectAndSettingsAndExpandCell({ row  }) {
       }]
       : []),
     {
-      // Permanently delete this study from the imaging server (ohif-viewers#127, FR-6). Last in
-      // the menu, after share and create-worklist: it is irreversible and should not sit under
+      // Permanently delete this study from the imaging server (ohif-viewers#127, FR-6). In the
+      // bottom group, after share and create-worklist: it is irreversible and should not sit under
       // the cursor's resting position.
       //
       // AR-9 — 'remove-study' is a deliberately distinct id from 'remove-offline' above, and the
@@ -209,6 +220,21 @@ export default function SelectAndSettingsAndExpandCell({ row  }) {
       ),
       onClick: () => {
         setConfirmingRemoveStudy(true);
+      },
+    },
+    {
+      // Repair this study's entry in the imaging server's resource cache: its patient, the study
+      // and every series (ohif-viewers#178). Destroys nothing, so no confirmation, and not styled
+      // as destructive. Placed after "Remove Study", at the bottom of the menu.
+      id: 'reindex-study',
+      Label: () => (
+        <div className={styles.rowDotsOption}>
+          <ReindexIcon width={15} height={15} />
+          <span>{t('Re-index Study')}</span>
+        </div>
+      ),
+      onClick: () => {
+        reindexStudyResource(activeServer, studyDescriptor);
       },
     },
   ];
@@ -228,13 +254,20 @@ export default function SelectAndSettingsAndExpandCell({ row  }) {
         return isCached;
       } else if (option.id == 'share') {
         return aclShare;
+      } else if (option.id == 'reindex-study') {
+        // Not on the worklist page, where the same cell renders (FR-5)
+        return canReindex && !pathname.includes('worklist');
       } else if (option.id == 'remove-study') {
         return aclRemove;
       }
 
       return true;
+    }).map((option, index, visible) => {
+      // A rule above the bottom group (Remove Study, Re-index Study) when anything sits above it
+      const first = visible.findIndex(({ id }) => BOTTOM_GROUP_OPTIONS.includes(id));
+      return index === first && first > 0 ? { ...option, separatorBefore: true } : option;
     });
-  }, [aclDownload, aclShare, aclRemove, isCached, isDownloading])
+  }, [aclDownload, aclShare, aclRemove, isCached, isDownloading, canReindex, pathname])
 
   const onDropdownClick = async (e) => {
     // Retrieve resource permissions for study

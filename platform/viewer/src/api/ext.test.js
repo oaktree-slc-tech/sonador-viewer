@@ -22,6 +22,8 @@ jest.mock('@ohif/core/src/utils', () => ({
 
 import {
   fetchSeriesAclPermissions,
+  reindexSeries,
+  reindexStudy,
   removeSeries,
   removeSeriesComment,
   removeStudy,
@@ -130,6 +132,46 @@ describe.each([
       url: expectedUrl(),
       status,
       body: JSON.stringify({ Error: 'denied' }),
+    });
+  });
+});
+
+
+describe.each([
+  ['reindexStudy', reindexStudy, 'studies', STUDY_UID],
+  ['reindexSeries', reindexSeries, 'series', SERIES_UID],
+])('%s', (_name, reindex, resourceType, uid) => {
+  const expectedUrl = () => `https://orthanc.test/dicom-web/${resourceType}/${uid}/index`;
+
+  it('issues a POST to the /index route with a bearer token and no body', async () => {
+    global.fetch.mockResolvedValue(jsonResponse({ status: 'success' }));
+
+    await reindex(SERVER, uid);
+
+    const [url, init] = global.fetch.mock.calls[0];
+    expect(url).toBe(expectedUrl());
+    expect(init.method).toBe('POST');
+    expect(init.headers.Authorization).toBe('Bearer test-token');
+    expect(init).not.toHaveProperty('body');
+    expect(init).not.toHaveProperty('redirect');
+  });
+
+  it('resolves to the parsed response body on 200', async () => {
+    const payload = { Type: 'Study', status: 'success', operations: [{ Type: 'Patient', status: 'success' }] };
+    global.fetch.mockResolvedValue(jsonResponse(payload));
+
+    await expect(reindex(SERVER, uid)).resolves.toEqual(payload);
+  });
+
+  it.each([403, 404, 500])('rejects on %i with { url, status, body }', async (status) => {
+    // A 404 is a failure here, unlike removal: the resource is not on the imaging server.
+    const payload = { status: 'fail', operations: [{ Type: 'Series', status: 'fail', error: 'boom' }] };
+    global.fetch.mockResolvedValue(jsonResponse(payload, { ok: false, status }));
+
+    await expect(reindex(SERVER, uid)).rejects.toMatchObject({
+      url: expectedUrl(),
+      status,
+      body: JSON.stringify(payload),
     });
   });
 });

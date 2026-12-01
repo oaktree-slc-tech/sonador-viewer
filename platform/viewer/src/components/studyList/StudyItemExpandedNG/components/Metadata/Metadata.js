@@ -19,6 +19,7 @@ import { ReactComponent as DownloadIcon } from '@ohif/ui/src/elements/Svg/svgs/c
 import { ReactComponent as EyeIcon } from '@ohif/ui/src/elements/Svg/svgs/eye.svg';
 import { ReactComponent as FiltersIcon } from '@ohif/ui/src/elements/Svg/svgs/filters.svg';
 import { ReactComponent as OfflineCacheIcon } from '@ohif/ui/src/elements/Icon/icons/offline-cache.svg';
+import { ReactComponent as ReindexIcon } from '@ohif/ui/src/elements/Svg/svgs/reload-circle.svg';
 import { ReactComponent as SearchIcon } from '@ohif/ui/src/elements/Svg/svgs/search.svg';
 import { ReactComponent as TrashBinIcon } from '@ohif/ui/src/elements/Svg/svgs/trash-bin.svg';
 
@@ -36,6 +37,7 @@ export default function Metadata({
   seriesCount,
   seriesAclView = false,
   seriesAclRemove = false,
+  seriesCanReindex = false,
   seriesIsCached = false,
   seriesIsTransferring = false,
   seriesTransferInFlight = false,
@@ -43,6 +45,7 @@ export default function Metadata({
   onSaveSeriesOffline,
   onRemoveSeriesOffline,
   onRemoveSeries,
+  onReindexSeries,
   onSeriesActionsOpen,
 }) {
   // Display study and series metadata
@@ -231,6 +234,25 @@ export default function Metadata({
     });
   }
 
+  if (seriesCanReindex) {
+    seriesActions.push({
+      // Repairs the series' entry in the imaging server's resource cache (ohif-viewers#178).
+      // Administrators only; the drawer resolves the gate. Destroys nothing. Placed after Remove
+      // Series, at the bottom of the menu.
+      id: 'reindex-series',
+      label: t('Re-index Series'),
+      Icon: ReindexIcon,
+      iconClassName: classNames(radixStyles.icon15x, radixStyles.DropDownSvgIcon),
+      onSelect: onReindexSeries,
+    });
+  }
+
+  // A rule above the bottom group (Remove Series, Re-index Series) when anything sits above it
+  const bottomGroup = seriesActions.findIndex(({ id }) => id === 'remove-series' || id === 'reindex-series');
+  if (bottomGroup > 0) {
+    seriesActions[bottomGroup] = { ...seriesActions[bottomGroup], separatorBefore: true };
+  }
+
   const showSeriesActions = !!selectedSeries && seriesActions.length > 0;
 
 
@@ -269,15 +291,17 @@ export default function Metadata({
                 align="end"
                 sideOffset={5}
               >
-                {seriesActions.map(({ id, label, Icon, iconClassName, itemClassName, onSelect }) => (
-                  <DropdownMenu.Item
-                    key={id}
-                    className={classNames(radixStyles.DropdownItem, styles.seriesActionsItem, itemClassName)}
-                    onSelect={() => onSelect && onSelect()}
-                  >
-                    <Icon className={iconClassName} />
-                    <span>{label}</span>
-                  </DropdownMenu.Item>
+                {seriesActions.map(({ id, label, Icon, iconClassName, itemClassName, onSelect, separatorBefore }) => (
+                  <React.Fragment key={id}>
+                    {separatorBefore && <DropdownMenu.Separator className={radixStyles.Separator} />}
+                    <DropdownMenu.Item
+                      className={classNames(radixStyles.DropdownItem, styles.seriesActionsItem, itemClassName)}
+                      onSelect={() => onSelect && onSelect()}
+                    >
+                      <Icon className={iconClassName} />
+                      <span>{label}</span>
+                    </DropdownMenu.Item>
+                  </React.Fragment>
                 ))}
               </DropdownMenu.Content>
             </DropdownMenu.Portal>
@@ -380,6 +404,8 @@ Metadata.propTypes = {
   // a presentation component and does no fetching of its own (AR-8).
   seriesAclView: PropTypes.bool,
   seriesAclRemove: PropTypes.bool,
+  // Administrator gate for Re-index Series (ohif-viewers#178)
+  seriesCanReindex: PropTypes.bool,
   // Offline-cache signals for the selected series (ohif-viewers#130). Read from the services by
   // the drawer and passed down, so this component still calls no service of its own (AR-2).
   seriesIsCached: PropTypes.bool,
@@ -389,5 +415,6 @@ Metadata.propTypes = {
   onSaveSeriesOffline: PropTypes.func,
   onRemoveSeriesOffline: PropTypes.func,
   onRemoveSeries: PropTypes.func,
+  onReindexSeries: PropTypes.func,
   onSeriesActionsOpen: PropTypes.func,
 };
