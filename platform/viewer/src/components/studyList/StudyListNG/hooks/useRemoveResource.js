@@ -15,6 +15,7 @@ import { SERIES_METADATA_QUERY_KEY, STUDY_LIST_QUERY_KEY } from '../../../../hoo
 import {
   describeSeries,
   describeStudy,
+  describeBulkRemovalOutcome,
   summariseBulkRemoval,
 } from '../components/RemoveResourceConfirm/describeRemoval';
 
@@ -136,25 +137,30 @@ export default function useRemoveResource() {
 
 
   const removeOneStudy = useCallback(async (server, descriptor) => {
-    // Remove a single study. Resolves true on success (including an already-removed 404),
-    // false on failure — the bulk path counts these rather than aborting on the first error.
+    // Remove a single study. Resolves to the removal result on success (including an
+    // already-removed 404 and a deferred removal), false on a definite failure, and null when the
+    // server's answer could not be read (it may have accepted the removal). The bulk path counts
+    // these rather than aborting on the first error.
     const { StudyInstanceUID } = descriptor || {};
 
     if (!StudyInstanceUID) {
       return false;
     }
 
+    let result;
     try {
-      await removeStudy(server, StudyInstanceUID);
+      result = await removeStudy(server, StudyInstanceUID);
     } catch (err) {
       _notifyFailure({
-        title: 'Study not removed',
-        message: `${describeStudy(descriptor).title} could not be removed from the imaging server.`,
+        title: err?.outcomeUnknown ? 'Study removal not confirmed' : 'Study not removed',
+        message: err?.outcomeUnknown
+          ? `The imaging server's answer to the removal of ${describeStudy(descriptor).title} could not be read. Refresh the study list to see whether it was removed.`
+          : `${describeStudy(descriptor).title} could not be removed from the imaging server.`,
         err,
         StudyInstanceUID,
       });
 
-      return false;
+      return err?.outcomeUnknown ? null : false;
     }
 
     // Success path only: a throw in here must not report "not removed" for a study the server has
@@ -163,7 +169,7 @@ export default function useRemoveResource() {
 
     await _evictOfflineCopy(StudyInstanceUID);
 
-    return true;
+    return result || {};
   }, []);
 
 
@@ -172,12 +178,15 @@ export default function useRemoveResource() {
     setIsRemoving(true);
 
     try {
-      const ok = await removeOneStudy(server, descriptor);
+      const result = await removeOneStudy(server, descriptor);
+      const ok = Boolean(result);
 
       if (ok) {
         uiNotificationService.show({
           title: 'Study removed',
-          message: `${describeStudy(descriptor).title} was permanently removed from the imaging server.`,
+          message: result.deferred
+            ? `${describeStudy(descriptor).title} was removed from the study list. Deletion has been requested on the imaging server.`
+            : `${describeStudy(descriptor).title} was permanently removed from the imaging server.`,
           type: 'success',
           studyInstanceUID: descriptor.StudyInstanceUID,
           log: true,
@@ -212,14 +221,19 @@ export default function useRemoveResource() {
     try {
       const queue = [...descriptors];
       let removed = 0;
+      let deferred = 0;
+      let unconfirmed = 0;
 
       const worker = async () => {
         while (queue.length) {
           const descriptor = queue.shift();
-          const ok = await removeOneStudy(server, descriptor);
+          const result = await removeOneStudy(server, descriptor);
 
-          if (ok) {
+          if (result) {
             removed += 1;
+            deferred += result.deferred ? 1 : 0;
+          } else if (result === null) {
+            unconfirmed += 1;
           }
         }
       };
@@ -228,13 +242,14 @@ export default function useRemoveResource() {
         Array.from({ length: Math.min(MAX_CONCURRENT_REMOVALS, descriptors.length) }, worker)
       );
 
+      const outcome = { removed, total: descriptors.length, unconfirmed, deferred };
+      const complete = removed === descriptors.length;
+
       uiNotificationService.show({
-        title: summariseBulkRemoval({ removed, total: descriptors.length }),
-        message: removed === descriptors.length
-          ? 'The selected studies were permanently removed from the imaging server.'
-          : 'Some studies could not be removed. See the individual errors for details.',
-        type: removed === descriptors.length ? 'success' : 'warning',
-        autoClose: removed === descriptors.length,
+        title: summariseBulkRemoval(outcome),
+        message: describeBulkRemovalOutcome(outcome),
+        type: complete ? 'success' : 'warning',
+        autoClose: complete,
         log: true,
       });
 
@@ -242,7 +257,7 @@ export default function useRemoveResource() {
         await invalidateStudyList();
       }
 
-      return { removed, total: descriptors.length };
+      return outcome;
     } finally {
       setIsRemoving(false);
     }
@@ -260,12 +275,15 @@ export default function useRemoveResource() {
     setIsRemoving(true);
 
     try {
+      let result;
       try {
-        await removeSeries(server, SeriesInstanceUID);
+        result = await removeSeries(server, SeriesInstanceUID);
       } catch (err) {
         _notifyFailure({
-          title: 'Series not removed',
-          message: `${describeSeries(descriptor)} could not be removed from the imaging server.`,
+          title: err?.outcomeUnknown ? 'Series removal not confirmed' : 'Series not removed',
+          message: err?.outcomeUnknown
+            ? `The imaging server's answer to the removal of ${describeSeries(descriptor)} could not be read. Refresh the study list to see whether it was removed.`
+            : `${describeSeries(descriptor)} could not be removed from the imaging server.`,
           err,
           StudyInstanceUID,
           SeriesInstanceUID,
@@ -282,7 +300,9 @@ export default function useRemoveResource() {
 
       uiNotificationService.show({
         title: 'Series removed',
-        message: `${describeSeries(descriptor)} was permanently removed from the imaging server.`,
+        message: result?.deferred
+          ? `${describeSeries(descriptor)} was removed from the study. Deletion has been requested on the imaging server.`
+          : `${describeSeries(descriptor)} was permanently removed from the imaging server.`,
         type: 'success',
         studyInstanceUID: StudyInstanceUID,
         seriesInstanceUID: SeriesInstanceUID,

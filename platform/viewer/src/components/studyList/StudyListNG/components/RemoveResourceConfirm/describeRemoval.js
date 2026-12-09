@@ -83,12 +83,39 @@ export const seriesDetailLines = (descriptor = {}) => {
 };
 
 
-export const summariseBulkRemoval = ({ removed = 0, total = 0 } = {}) => {
+export const summariseBulkRemoval = ({ removed = 0, total = 0, unconfirmed = 0 } = {}) => {
   // "{n} of {m} studies removed" (FR-13). Always states both numbers, including when they match:
   // a partial failure and a clean run must not be distinguishable only by what the message
-  // omits.
+  // omits. When an answer could not be read, the server may have accepted that removal, so the
+  // count is of confirmed removals and claims nothing about the rest.
+
+  if (unconfirmed) {
+    return `${removed} of ${total} ${total === 1 ? 'removal' : 'removals'} confirmed`;
+  }
 
   return `${removed} of ${total} ${total === 1 ? 'study' : 'studies'} removed`;
+};
+
+
+export const describeBulkRemovalOutcome = ({ removed = 0, total = 0, unconfirmed = 0, deferred = 0 } = {}) => {
+  // The message under the bulk summary. An unknown outcome is never reported as a failure.
+
+  const failed = total - removed - unconfirmed;
+
+  if (unconfirmed && failed) {
+    return 'Some studies could not be removed, and some removal results could not be confirmed. '
+      + 'See the individual notices, and refresh the study list to see which studies were removed.';
+  }
+  if (unconfirmed) {
+    return 'Some removal results could not be confirmed. Refresh the study list to see which studies were removed.';
+  }
+  if (failed) {
+    return 'Some studies could not be removed. See the individual errors for details.';
+  }
+  if (deferred) {
+    return 'The selected studies were removed from the study list. Deletion has been requested on the imaging server.';
+  }
+  return 'The selected studies were permanently removed from the imaging server.';
 };
 
 
