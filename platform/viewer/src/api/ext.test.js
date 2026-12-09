@@ -134,6 +134,82 @@ describe.each([
       body: JSON.stringify({ Error: 'denied' }),
     });
   });
+
+  it('asks for a deferred removal with Prefer: respond-async', async () => {
+    global.fetch.mockResolvedValue(jsonResponse(null));
+
+    await remove(SERVER, uid);
+
+    expect(global.fetch.mock.calls[0][1].headers.Prefer).toBe('respond-async');
+  });
+
+  it('reports a 200 as a synchronous removal — a server without deferred deletion ignores the preference', async () => {
+    global.fetch.mockResolvedValue(jsonResponse({ RemainingAncestor: null }));
+
+    await expect(remove(SERVER, uid)).resolves.toEqual(expect.objectContaining({ status: 200, deferred: false }));
+  });
+
+  it('resolves a 202 as a deferred removal, with the job', async () => {
+    const job = { ID: 'c0ffee', Path: '/sonador/deletion-jobs/c0ffee' };
+    global.fetch.mockResolvedValue(jsonResponse(job, { ok: true, status: 202 }));
+
+    await expect(remove(SERVER, uid)).resolves.toEqual({
+      url: expectedUrl(), status: 202, alreadyRemoved: false, deferred: true, job,
+    });
+  });
+
+  it('does not retry without the preference when the answer cannot be read', async () => {
+    // fetch throws the same TypeError for a refused preflight and for a dispatched DELETE whose
+    // answer has no CORS headers (here, an unreadable 503 admission-limit refusal). A retry without
+    // `Prefer` would turn that refusal into a synchronous delete, so there is exactly one request.
+    global.fetch.mockRejectedValue(new TypeError('Failed to fetch'));
+
+    const failure = remove(SERVER, uid);
+
+    await expect(failure).rejects.toThrow(/answer could not be read/);
+    await expect(failure).rejects.toMatchObject({ url: expectedUrl(), outcomeUnknown: true });
+    await expect(failure).rejects.not.toHaveProperty('status');
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(global.fetch.mock.calls[0][1].headers.Prefer).toBe('respond-async');
+  });
+
+  it('rethrows an error that is not a network failure unchanged', async () => {
+    global.fetch.mockRejectedValue(new Error('aborted'));
+
+    await expect(remove(SERVER, uid)).rejects.toThrow('aborted');
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('resolves a 409 open-job as a deferred removal — a deletion job already owns the resource', async () => {
+    const refusal = { Message: 'The resource is being removed by deletion job c0ffee', Reason: 'open-job',
+      ID: 'c0ffee', Path: '/sonador/deletion-jobs/c0ffee' };
+    global.fetch.mockResolvedValue(jsonResponse(refusal, { ok: false, status: 409 }));
+
+    await expect(remove(SERVER, uid)).resolves.toEqual({
+      url: expectedUrl(), status: 409, alreadyRemoved: false, deferred: true,
+      job: { ID: 'c0ffee', Path: '/sonador/deletion-jobs/c0ffee' },
+    });
+  });
+
+  it('rejects a 409 for any other reason, with its body', async () => {
+    const refusal = { Message: 'Conflict', Reason: 'conflict-changed' };
+    global.fetch.mockResolvedValue(jsonResponse(refusal, { ok: false, status: 409 }));
+
+    await expect(remove(SERVER, uid)).rejects.toMatchObject({ status: 409, body: JSON.stringify(refusal) });
+  });
+
+  it('rejects a 409 whose body is not JSON', async () => {
+    global.fetch.mockResolvedValue({ ok: false, status: 409, text: () => Promise.resolve('<html>') });
+
+    await expect(remove(SERVER, uid)).rejects.toMatchObject({ status: 409, body: '<html>' });
+  });
+
+  it('rejects a deferred refusal (503 admission limit) with its body', async () => {
+    const refusal = { Message: 'Too many open jobs', Reason: 'admission-limit' };
+    global.fetch.mockResolvedValue(jsonResponse(refusal, { ok: false, status: 503 }));
+
+    await expect(remove(SERVER, uid)).rejects.toMatchObject({ status: 503, body: JSON.stringify(refusal) });
+  });
 });
 
 

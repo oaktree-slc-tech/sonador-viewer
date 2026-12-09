@@ -14,6 +14,7 @@ import {
   formatStudyDate,
   seriesDetailLines,
   studyDetailLines,
+  describeBulkRemovalOutcome,
   summariseBulkRemoval,
 } from './describeRemoval';
 
@@ -120,6 +121,22 @@ describe('summariseBulkRemoval', () => {
 
   it('singularises a one-study selection', () => {
     expect(summariseBulkRemoval({ removed: 1, total: 1 })).toBe('1 of 1 study removed');
+  });
+
+  it('counts confirmed removals when an outcome is unknown', () => {
+    expect(summariseBulkRemoval({ removed: 1, total: 2, unconfirmed: 1 })).toBe('1 of 2 removals confirmed');
+    expect(summariseBulkRemoval({ removed: 0, total: 1, unconfirmed: 1 })).toBe('0 of 1 removal confirmed');
+  });
+});
+
+
+describe('describeBulkRemovalOutcome', () => {
+  it('distinguishes refused, unconfirmed, requested and completed removals', () => {
+    expect(describeBulkRemovalOutcome({ removed: 1, total: 2 })).toMatch(/^Some studies could not be removed\./);
+    expect(describeBulkRemovalOutcome({ removed: 1, total: 2, unconfirmed: 1 })).toMatch(/^Some removal results could not be confirmed\./);
+    expect(describeBulkRemovalOutcome({ removed: 1, total: 3, unconfirmed: 1 })).toMatch(/could not be removed, and some removal results could not be confirmed/);
+    expect(describeBulkRemovalOutcome({ removed: 2, total: 2, deferred: 1 })).toMatch(/Deletion has been requested/);
+    expect(describeBulkRemovalOutcome({ removed: 2, total: 2 })).toMatch(/permanently removed/);
   });
 });
 

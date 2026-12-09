@@ -282,7 +282,7 @@ describe('bulk removal', () => {
     const { removeStudiesResource } = useRemoveResource();
     const outcome = await removeStudiesResource(SERVER, DESCRIPTORS, { deferRefresh: true });
 
-    expect(outcome).toEqual({ removed: 2, total: 3 });
+    expect(outcome).toEqual({ removed: 2, total: 3, unconfirmed: 0, deferred: 0 });
   });
 
   it('commits the successes on a partial failure rather than rolling back', async () => {
@@ -304,5 +304,145 @@ describe('bulk removal', () => {
     await refreshStudyList();
 
     expect(mockInvalidateQueries).toHaveBeenCalledWith({ queryKey: ['studyList'] });
+  });
+});
+
+
+describe('deferred removal', () => {
+  // A server with deferred deletion hides the resource at once and records a deletion job. The
+  // notice says the deletion was requested: it claims neither that the data is gone nor that the
+  // job is progressing (a reused open job may be paused or failed).
+  const DEFERRED = { status: 202, deferred: true, job: { ID: 'c0ffee' } };
+  const OPEN_JOB = { status: 409, deferred: true, job: { ID: 'c0ffee', Path: '/sonador/deletions/c0ffee' } };
+  const REQUESTED = /^.+ was removed from the study list\. Deletion has been requested on the imaging server\.$/;
+  const SERIES_REQUESTED = /^.+ was removed from the study\. Deletion has been requested on the imaging server\.$/;
+  const BULK_REQUESTED = 'The selected studies were removed from the study list. Deletion has been requested on the imaging server.';
+  const lastNotice = () => mockShow.mock.calls[mockShow.mock.calls.length - 1][0];
+
+  it.each([['a new job (202)', DEFERRED], ['a reused open job (409)', OPEN_JOB]])('reports a deferred study removal as requested, for %s', async (_name, result) => {
+    mockRemoveStudy.mockResolvedValue(result);
+
+    const { removeStudyResource } = useRemoveResource();
+    const ok = await removeStudyResource(SERVER, { StudyInstanceUID: STUDY_UID, PatientName: 'DOE^JANE' });
+
+    expect(ok).toBe(true);
+    expect(lastNotice()).toMatchObject({ title: 'Study removed', type: 'success' });
+    expect(lastNotice().message).toMatch(REQUESTED);
+    expect(lastNotice().message).not.toMatch(/permanently|deleting/);
+  });
+
+  it('still evicts the metadata and refreshes the list for a deferred study removal', async () => {
+    mockRemoveStudy.mockResolvedValue(DEFERRED);
+
+    const { removeStudyResource } = useRemoveResource();
+    await removeStudyResource(SERVER, { StudyInstanceUID: STUDY_UID });
+
+    expect(mockPurgeRemoved).toHaveBeenCalledWith({ StudyInstanceUID: STUDY_UID });
+    expect(mockInvalidateQueries).toHaveBeenCalledWith({ queryKey: ['studyList'] });
+  });
+
+  it('keeps the permanent wording for a synchronous study removal', async () => {
+    mockRemoveStudy.mockResolvedValue({ status: 200, deferred: false });
+
+    const { removeStudyResource } = useRemoveResource();
+    await removeStudyResource(SERVER, { StudyInstanceUID: STUDY_UID });
+
+    expect(lastNotice().message).toMatch(/permanently removed/);
+  });
+
+  it.each([['a new job (202)', DEFERRED], ['a reused open job (409)', OPEN_JOB]])('reports a deferred series removal as requested, and still evicts the series, for %s', async (_name, result) => {
+    mockRemoveSeries.mockResolvedValue(result);
+
+    const { removeSeriesResource } = useRemoveResource();
+    const ok = await removeSeriesResource(SERVER, { StudyInstanceUID: STUDY_UID, SeriesInstanceUID: SERIES_UID });
+
+    expect(ok).toBe(true);
+    expect(mockPurgeRemoved).toHaveBeenCalledWith({ StudyInstanceUID: STUDY_UID, SeriesInstanceUID: SERIES_UID });
+    expect(lastNotice()).toMatchObject({ title: 'Series removed', type: 'success' });
+    expect(lastNotice().message).toMatch(SERIES_REQUESTED);
+  });
+
+  it('counts deferred removals as removed in a mixed bulk action, and says deletion was requested', async () => {
+    mockRemoveStudy
+      .mockResolvedValueOnce({ status: 200, deferred: false })
+      .mockResolvedValueOnce(DEFERRED)
+      .mockResolvedValueOnce(OPEN_JOB);
+
+    const { removeStudiesResource } = useRemoveResource();
+    const outcome = await removeStudiesResource(SERVER, [{ StudyInstanceUID: '1.1' }, { StudyInstanceUID: '1.2' },
+      { StudyInstanceUID: '1.3' }], { deferRefresh: true });
+
+    expect(outcome).toEqual({ removed: 3, total: 3, unconfirmed: 0, deferred: 2 });
+    expect(lastNotice().message).toBe(BULK_REQUESTED);
+  });
+
+  it('says the outcome is unknown, not that the removal failed, when the answer could not be read', async () => {
+    const unread = Object.assign(new Error('unreadable'), { outcomeUnknown: true });
+    mockRemoveStudy.mockRejectedValue(unread);
+    mockRemoveSeries.mockRejectedValue(unread);
+
+    const { removeStudyResource, removeSeriesResource } = useRemoveResource();
+    expect(await removeStudyResource(SERVER, { StudyInstanceUID: STUDY_UID })).toBe(false);
+    expect(lastNotice()).toMatchObject({ title: 'Study removal not confirmed', type: 'error' });
+    expect(lastNotice().message).toMatch(/answer to the removal of .+ could not be read\. Refresh the study list/);
+
+    expect(await removeSeriesResource(SERVER, { StudyInstanceUID: STUDY_UID, SeriesInstanceUID: SERIES_UID })).toBe(false);
+    expect(lastNotice()).toMatchObject({ title: 'Series removal not confirmed', type: 'error' });
+    expect(lastNotice().message).toMatch(/could not be read\. Refresh the study list/);
+  });
+
+  it('keeps the partial-failure message and counts when a bulk action also had deferred removals', async () => {
+    mockRemoveStudy
+      .mockResolvedValueOnce(DEFERRED)
+      .mockResolvedValueOnce(OPEN_JOB)
+      .mockRejectedValueOnce(Object.assign(new Error('denied'), { status: 403 }));
+
+    const { removeStudiesResource } = useRemoveResource();
+    const outcome = await removeStudiesResource(SERVER, [{ StudyInstanceUID: '1.1' }, { StudyInstanceUID: '1.2' },
+      { StudyInstanceUID: '1.3' }], { deferRefresh: true });
+
+    expect(outcome).toEqual({ removed: 2, total: 3, unconfirmed: 0, deferred: 2 });
+    expect(lastNotice()).toMatchObject({ title: '2 of 3 studies removed', type: 'warning' });
+    expect(lastNotice().message).toBe('Some studies could not be removed. See the individual errors for details.');
+  });
+
+  const UNREAD = () => Object.assign(new Error('unreadable'), { outcomeUnknown: true });
+
+  it('reports confirmed removals, not failures, when every answer in a bulk action was unreadable', async () => {
+    mockRemoveStudy.mockRejectedValueOnce(UNREAD()).mockRejectedValueOnce(UNREAD());
+
+    const { removeStudiesResource } = useRemoveResource();
+    const outcome = await removeStudiesResource(SERVER, [{ StudyInstanceUID: '1.1' }, { StudyInstanceUID: '1.2' }], { deferRefresh: true });
+
+    expect(outcome).toEqual({ removed: 0, total: 2, unconfirmed: 2, deferred: 0 });
+    expect(lastNotice()).toMatchObject({ title: '0 of 2 removals confirmed', type: 'warning', autoClose: false });
+    expect(lastNotice().message).toBe('Some removal results could not be confirmed. Refresh the study list to see which studies were removed.');
+    expect(lastNotice().message).not.toMatch(/could not be removed/);
+  });
+
+  it('reports confirmed removals in a bulk action with accepted and unreadable answers', async () => {
+    mockRemoveStudy.mockResolvedValueOnce(DEFERRED).mockRejectedValueOnce(UNREAD());
+
+    const { removeStudiesResource } = useRemoveResource();
+    const outcome = await removeStudiesResource(SERVER, [{ StudyInstanceUID: '1.1' }, { StudyInstanceUID: '1.2' }], { deferRefresh: true });
+
+    expect(outcome).toEqual({ removed: 1, total: 2, unconfirmed: 1, deferred: 1 });
+    expect(lastNotice()).toMatchObject({ title: '1 of 2 removals confirmed', type: 'warning' });
+    expect(lastNotice().message).toMatch(/^Some removal results could not be confirmed\./);
+  });
+
+  it('names both a refusal and an unconfirmed result in one bulk action', async () => {
+    mockRemoveStudy
+      .mockResolvedValueOnce({ status: 200, deferred: false })
+      .mockRejectedValueOnce(Object.assign(new Error('denied'), { status: 403 }))
+      .mockRejectedValueOnce(UNREAD());
+
+    const { removeStudiesResource } = useRemoveResource();
+    const outcome = await removeStudiesResource(SERVER, [{ StudyInstanceUID: '1.1' }, { StudyInstanceUID: '1.2' },
+      { StudyInstanceUID: '1.3' }], { deferRefresh: true });
+
+    expect(outcome).toEqual({ removed: 1, total: 3, unconfirmed: 1, deferred: 0 });
+    expect(lastNotice().title).toBe('1 of 3 removals confirmed');
+    expect(lastNotice().message).toMatch(/could not be removed, and some removal results could not be confirmed/);
   });
 });

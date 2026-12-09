@@ -30,7 +30,7 @@ import { useWorkListStore } from '../../../../../store/useWorkListStore';
 import useRemoveResource, { REMOVAL_SETTLE_MS } from '../../hooks/useRemoveResource';
 import BulkShareModal from '../BulkShareModal/BulkShareModal';
 import BulkWorklistModal from '../BulkWorklistModal/BulkWorklistModal';
-import { summariseBulkRemoval } from '../RemoveResourceConfirm/describeRemoval';
+import { describeBulkRemovalOutcome, summariseBulkRemoval } from '../RemoveResourceConfirm/describeRemoval';
 import RemoveResourceConfirm from '../RemoveResourceConfirm/RemoveResourceConfirm';
 import {
   _getRemovalDescriptor,
@@ -301,9 +301,7 @@ export default function StudiesTableActions({  selectedRows, isWorkList }) {
 
     setRemovalOutcome({
       title: summariseBulkRemoval(outcome),
-      message: outcome.removed === outcome.total
-        ? undefined
-        : 'Some studies could not be removed. See the individual errors for details.',
+      message: outcome.removed === outcome.total ? undefined : describeBulkRemovalOutcome(outcome),
     });
 
     settleTimer.current = setTimeout(() => {
