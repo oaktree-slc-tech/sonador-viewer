@@ -12,6 +12,9 @@
 //   (vtk extension `jumpToMprWorldPoint`).
 // An image-domain set goes to its image and frame in the classic viewport; in the MPR view the panes
 // move to the landmark's patient position when its image has patient geometry.
+// - in an M3D view, nothing moves: the view draws the current landmark on its models (and turns to
+//   it with "Follow selected landmark"). A set it does not place is not shown there, and the view is
+//   never replaced by a stack.
 
 import OHIF, { DicomMetadataStore } from '@ohif/core';
 
@@ -70,6 +73,14 @@ function mprFrameOfReference(viewportsState, store) {
   return frameOfReferenceOfSeries(store, shown.StudyInstanceUID, shown.SeriesInstanceUID);
 }
 
+/** Whether the active viewport is an M3D model view */
+function isM3DActive(viewportsState) {
+  const index = (viewportsState && viewportsState.activeViewportIndex) || 0;
+  const layout = ((viewportsState && viewportsState.layout && viewportsState.layout.viewports) || [])[index] || {};
+  const shown = ((viewportsState && viewportsState.viewportSpecificData) || {})[index] || {};
+  return layout.plugin === 'viewerm3d' || shown.plugin === 'viewerm3d';
+}
+
 /**
  * Bring the viewports to the current landmark. Returns 'shown', 'none' when no view can show it (no
  * stack holds it, or the MPR view shows another frame), or 'held' for a set that is not placed.
@@ -85,6 +96,9 @@ function showLandmark(current, { viewportsState, commandsManager, store = DicomM
     return 'held';
   }
   const activeViewportIndex = (viewportsState && viewportsState.activeViewportIndex) || 0;
+  if (isM3DActive(viewportsState)) {
+    return (placement.models || []).some(target => target.viewportIndex === activeViewportIndex) ? 'shown' : 'none';
+  }
   const mpr = isMprActive(viewportsState);
 
   if (set.domain === 'image') {
@@ -166,4 +180,4 @@ function chooseLandmark(measurementData, index, context) {
 }
 
 
-export { chooseLandmark, patientPointOfImagePoint, showLandmark, stepLandmarkRow };
+export { chooseLandmark, isM3DActive, patientPointOfImagePoint, showLandmark, stepLandmarkRow };

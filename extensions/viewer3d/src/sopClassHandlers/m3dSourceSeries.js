@@ -2,6 +2,11 @@
 // instances name it in ReferencedSeriesSequence, and share its frame of reference: the models'
 // vertices are in that series' patient coordinates, so they can be placed on its image grid.
 
+import { EVIDENCE_PATHS, referencesOf } from '../placement/modelEvidence.js';
+
+// The evidence paths of Referenced Series Sequence items
+const SERIES_REFERENCE_PATHS = [EVIDENCE_PATHS.COMMON_INSTANCE, EVIDENCE_PATHS.REFERENCED_SERIES];
+
 // Modalities the Segmentation Editor segments
 const VOLUME_MODALITIES = ['CT', 'MR'];
 
@@ -10,12 +15,14 @@ function _firstInstanceMetadata(displaySet) {
   return (image?.getData ? image.getData()?.metadata : undefined) || displaySet?.metadata;
 }
 
-/** SeriesInstanceUID of the series a model display set references, or undefined */
+/**
+ * SeriesInstanceUID of the series a model display set references first (its first Referenced Series
+ * Sequence item, as read by the model evidence resolver), or undefined
+ */
 export function getM3DSourceSeriesUID(m3dDisplaySet) {
   const metadata = m3dDisplaySet?.metadata || _firstInstanceMetadata(m3dDisplaySet);
-  const referenced = metadata?.ReferencedSeriesSequence;
-  const first = Array.isArray(referenced) ? referenced[0] : referenced;
-  return first?.SeriesInstanceUID || undefined;
+  const first = referencesOf(metadata, {}).find(reference => SERIES_REFERENCE_PATHS.includes(reference.path));
+  return first?.seriesInstanceUID || undefined;
 }
 
 /**

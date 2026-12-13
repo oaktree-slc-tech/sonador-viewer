@@ -220,3 +220,54 @@ describe('an image-domain set', () => {
     expect(patientPointOfImagePoint({}, [1, 1])).toBeUndefined();
   });
 });
+
+
+describe('in an M3D view', () => {
+  const m3d = { activeViewportIndex: 0, layout: { viewports: [{ plugin: 'viewerm3d' }] }, viewportSpecificData: { 0: { plugin: 'viewerm3d' } } };
+  const publish = (viewportIndex = 0) => OHIF.DICOMSR.landmarks.setModelTargets('m3d-view', {
+    viewportIndex,
+    targets: new Map([[setOf(), { models: [{ sopInstanceUID: '2.25.8001', label: 'Femur' }], notes: ['The placement check could not run.'] }]]),
+  });
+  afterEach(() => OHIF.DICOMSR.landmarks.clearModelTargets('m3d-view'));
+
+  it('places a set held for want of image series on the models of the view, with what could not be checked', () => {
+    list('landmarks-mixed');
+    mockStore.displaySets = [];
+    expect(rowOf().landmarkSet.placed).toBe(false);
+    publish();
+    expect(rowOf().landmarkSet).toMatchObject({ placed: true, note: 'Placed on the 3D models of an M3D view. The placement check could not run.' });
+  });
+
+  it('selects without moving any viewport or replacing the view with a stack', () => {
+    list('landmarks-mixed');
+    mockStore.displaySets = [];
+    publish();
+    expect(stepLandmarkRow(rowOf(), { viewportsState: m3d, commandsManager })).toBe('shown');
+    expect(chooseLandmark(rowOf(), 4, { viewportsState: m3d, commandsManager })).toBe('shown');
+    expect(commands).toEqual([]);
+    expect(OHIF.DICOMSR.landmarks.getCurrentLandmark().index).toBe(4);
+  });
+
+  it('shows nothing, and jumps nowhere, for a set placed only on image series', () => {
+    list('landmarks-mixed');
+    expect(stepLandmarkRow(rowOf(), { viewportsState: m3d, commandsManager })).toBe('none');
+    expect(commands).toEqual([]);
+    expect(OHIF.DICOMSR.landmarks.getCurrentLandmark().index).toBe(0);
+  });
+
+  it('counts only the models of the active viewport', () => {
+    list('landmarks-mixed');
+    mockStore.displaySets = [];
+    publish(1);
+    expect(stepLandmarkRow(rowOf(), { viewportsState: m3d, commandsManager })).toBe('none');
+    expect(commands).toEqual([]);
+  });
+
+  it('holds the set again when the view withdraws', () => {
+    list('landmarks-mixed');
+    mockStore.displaySets = [];
+    publish();
+    OHIF.DICOMSR.landmarks.clearModelTargets('m3d-view');
+    expect(stepLandmarkRow(rowOf(), { viewportsState: m3d, commandsManager })).toBe('held');
+  });
+});

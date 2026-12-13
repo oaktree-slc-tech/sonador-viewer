@@ -18,6 +18,7 @@
 
 import { asArray } from '../utils/codedConcept';
 import { isImage } from '../../utils/isImage';
+import { modelTargetsOf } from './modelTargets';
 
 const HELD_NOTES = Object.freeze({
   'frame-not-loaded': "No loaded series shares this measurement's frame of reference.",
@@ -93,13 +94,14 @@ function imageOf(image, store, displaySets) {
 
 
 /**
- * Where a set can be shown.
+ * Where a set can be shown: on loaded image series, and, for a patient-domain set, on the 3D models
+ * a view places it on (modelTargets.js).
  *
  * @param {object} set - a set of readLandmarkSets
  * @param {object} store - the metadata cache (DicomMetadataStore)
  * @param {object[]} [displaySets] - the active display sets; without them, every cached series counts
- * @returns {{ placed: boolean, reason?: string, note?: string, series: object[], instance?: object }}
- *   `series`: the loaded image series it can be shown on
+ * @returns {{ placed: boolean, reason?: string, note?: string, series: object[], instance?: object, models?: object[] }}
+ *   `series`: the loaded image series it can be shown on; `models`: the views placing it on models
  */
 function placementOf(set, store, displaySets) {
   if (set.domain === 'image') {
@@ -109,9 +111,20 @@ function placementOf(set, store, displaySets) {
       : { placed: false, reason: 'image-not-loaded', note: HELD_NOTES['image-not-loaded'], series: [] };
   }
   const series = seriesOfFrame(set.frameOfReferenceUID, store, displaySets);
-  return series.length
-    ? { placed: true, series }
-    : { placed: false, reason: 'frame-not-loaded', note: HELD_NOTES['frame-not-loaded'], series: [] };
+  const models = modelTargetsOf(set);
+  if (series.length) {
+    return models.length ? { placed: true, series, models } : { placed: true, series };
+  }
+  if (models.length) {
+    return { placed: true, series: [], models, note: modelNoteOf(models) };
+  }
+  return { placed: false, reason: 'frame-not-loaded', note: HELD_NOTES['frame-not-loaded'], series: [] };
+}
+
+/** What a set placed on models only says: the checks its views could not run */
+function modelNoteOf(targets) {
+  const notes = [...new Set(targets.flatMap(target => target.notes || []))];
+  return notes.length ? `Placed on the 3D models of an M3D view. ${notes.join(' ')}` : 'Placed on the 3D models of an M3D view.';
 }
 
 

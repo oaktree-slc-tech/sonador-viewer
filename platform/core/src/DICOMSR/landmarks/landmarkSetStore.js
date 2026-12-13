@@ -22,11 +22,13 @@ import { timepointOf } from '../utils/timepoint';
 import { registerVisibilityStore } from '../utils/visibilityStores';
 import readLandmarkSets from './readLandmarkSets';
 import { attributionOf, cachedSeries, evidenceOf, imageOf } from './landmarkPlacement';
+import { clearAllModelTargets, subscribeModelTargets } from './modelTargets';
 
 const EVENTS = Object.freeze({
   CHANGED: 'event::landmarkSets:changed',
   VISIBILITY_CHANGED: 'event::landmarkSets:visibilityChanged',
   SELECTION_CHANGED: 'event::landmarkSets:selectionChanged',
+  MODEL_TARGETS_CHANGED: 'event::landmarkSets:modelTargetsChanged',
 });
 
 const entries = new Map();
@@ -134,6 +136,7 @@ function clearLandmarkSets() {
   documents.clear();
   hidden.clear();
   current = null;
+  clearAllModelTargets();
   if (changed) {
     notify();
   }
@@ -241,6 +244,7 @@ function stepLandmarkSet(key) {
 }
 
 subscribeSessionCleared(clearLandmarkSets);
+subscribeModelTargets(() => notify(EVENTS.MODEL_TARGETS_CHANGED));
 
 registerVisibilityStore({
   id: 'landmarkSets',

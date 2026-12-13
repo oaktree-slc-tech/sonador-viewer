@@ -301,6 +301,8 @@ const LandmarkSetCard = ({ measurementData, rowNumber, series, image, heldNote, 
           <div className="landmarkEntriesFooter" data-cy="landmark-set-card-unnamed">{unnamedText}</div>
         )}
         {!set.placed && heldNote && <div className="detailNote" data-cy="landmark-set-card-held-note">{heldNote}</div>}
+        {/* A set placed on 3D models only: what the model view could not check */}
+        {set.placed && set.note && <div className="detailNote" data-cy="landmark-set-card-placement-note">{t(set.note)}</div>}
         {set.placed && named.length === 0 && (
           <div className="detailNote" data-cy="landmark-set-card-step-note">{`${t('No landmark has a name.')} ${stepText}`}</div>
         )}

@@ -688,6 +688,7 @@ export default class M3DModelView extends Component {
       up: up.toArray(),
       parallelScale: halfHeight,
     });
+    this._recordFitReference();
     return true;
   }
 
@@ -852,6 +853,51 @@ export default class M3DModelView extends Component {
     this._resizeObserver.observe(this.container.current);
   }
 
+  addFrameListener(listener) {
+    // Called on every frame, after the camera is updated and before the scene is drawn: overlays
+    // that follow the camera update here. Returns a function that removes the listener.
+    if (!this._frameListeners) {
+      this._frameListeners = new Set();
+    }
+    this._frameListeners.add(listener);
+    return () => this._frameListeners && this._frameListeners.delete(listener);
+  }
+
+  _notifyFrame() {
+    if (!this._frameListeners || !this._frameListeners.size) {
+      return;
+    }
+    this._frameListeners.forEach((listener) => {
+      try {
+        listener(this.camera);
+      } catch (error) {
+        console.error('[M3DModelView] frame listener failed', error);
+      }
+    });
+  }
+
+  getModelGroup() {
+    // The group that holds the STL models and carries the scene's coordinate transform
+    return this.modelGroup;
+  }
+
+  getFitReference() {
+    // The fitted view, as overlays measure magnification against it: the camera's distance to the
+    // models' centre (perspective) or its visible half height (orthographic), at fit
+    return this._fitReference;
+  }
+
+  _recordFitReference() {
+    const fit = this.getModelFit(this.model);
+    if (!fit || !this.camera) {
+      this._fitReference = null;
+      return;
+    }
+    this._fitReference = this.camera.isOrthographicCamera
+      ? { halfHeight: (this.camera.top - this.camera.bottom) / 2 / (this.camera.zoom || 1) }
+      : { distance: this.camera.position.distanceTo(fit.center), fov: this.camera.fov };
+  }
+
   renderScene() {
     // Render scene contents
     if (!this.renderer || !this.scene || !this.camera) {
@@ -931,8 +977,9 @@ export default class M3DModelView extends Component {
         this.mixer.update(delta);
       }
 
-      // Update navigation and re-render
+      // Update navigation, let overlays follow the camera, and re-render
       this.controls.update(delta);
+      this._notifyFrame();
       this.renderScene();
     }
   }
@@ -965,6 +1012,7 @@ export default class M3DModelView extends Component {
     // Create scene and controls
     this.camera = this.initCamera(this.model);
     this.controls = this.initControls(this.renderer, this.camera, this.model);
+    this._recordFitReference();
 
     // Add lights to scene
     this.lightScene(this.model, this.scene);
@@ -1001,6 +1049,10 @@ export default class M3DModelView extends Component {
         setRenderingPaused: this.setRenderingPaused.bind(this),
         setMouseActions: this.setMouseActions.bind(this),
         getCamera: this.getCamera.bind(this),
+        getControls: () => this.controls,
+        getModelGroup: this.getModelGroup.bind(this),
+        getFitReference: this.getFitReference.bind(this),
+        addFrameListener: this.addFrameListener.bind(this),
         _component: _component,
       };
 
@@ -1021,6 +1073,7 @@ export default class M3DModelView extends Component {
     // leak them). Models are released by their owners.
     this._unmounted = true;
     this.model = undefined;
+    this._frameListeners = null;
     if (this._resizeObserver) {
       this._resizeObserver.disconnect();
       this._resizeObserver = null;
