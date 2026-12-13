@@ -9,6 +9,9 @@ import {
 import { landmarkDetailOf, markerShapeOf, setNameOf, typeBreakdownOf, typeTextOf } from './landmarkText';
 import * as markers from './landmarkMarkers';
 import * as volumeView from './landmarkVolumeView';
+import { subscribeSessionCleared } from '../utils/srDocument';
+import { sourceOfSet, SOURCE_EVIDENCE } from './landmarkSource';
+import { clearModelTargets, modelTargetsOf, setModelTargets, subscribeModelTargets } from './modelTargets';
 import { getFollowSelectedLandmark, setFollowSelectedLandmark, subscribeFollowSelectedLandmark } from './landmarkFollow';
 
 const landmarks = {
@@ -50,6 +53,16 @@ const landmarks = {
   getFollowSelectedLandmark,
   setFollowSelectedLandmark,
   subscribeFollowSelectedLandmark,
+  // The imaging a set was taken on (landmarkSource.js) and the 3D models views place sets on
+  // (modelTargets.js)
+  sourceOfSet,
+  SOURCE_EVIDENCE,
+  setModelTargets,
+  clearModelTargets,
+  modelTargetsOf,
+  subscribeModelTargets,
+  // The measurement session's clear, which ends every session-scoped choice
+  subscribeSessionCleared,
 };
 
 export default landmarks;

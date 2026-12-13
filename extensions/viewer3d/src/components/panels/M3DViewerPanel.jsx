@@ -31,6 +31,7 @@ import {
 import { isSTLDisplaySet } from '../../sopClassHandlers/OHIFDicom3DSopClassHandler.js';
 import { findM3DSourceDisplaySet } from '../../sopClassHandlers/m3dSourceSeries.js';
 import { setActionStatus } from '../../actionStatus.js';
+import { M3DLandmarkSummary, useLandmarkStatus } from './M3DLandmarkStatus.jsx';
 import { getM3DSegmentationId, DEFAULT_GEOMETRY_COLOR_HEX } from '../../m3dCache';
 
 const { DisplaySetApi } = OHIF.display;
@@ -72,6 +73,9 @@ export default function M3DViewerSidebarPanel({
   // (isSTLDisplaySet), which the Segmentations-panel visibility gate also consumes.
   const _displaySet = DisplaySetApi.Instance.displaySetService.getDisplaySetByUID(displaySetInstanceUID);
   const isSTL = isSTLDisplaySet(_displaySet);
+
+  // Landmark sets on the models, listed in the header's info hover
+  const landmarkStatus = useLandmarkStatus(displaySetInstanceUID);
 
   // Open as Segmentation (ohif-viewers#143): STL models voxelized onto the series they were made
   // from, when that series is in the study
@@ -283,7 +287,8 @@ export default function M3DViewerSidebarPanel({
           <SegmentationTable.Expanded>
 
             <div className={styles.panelHeader}>
-              <SonadorSegmentationHeader portalContainer={portalContainer} dropdownMenuContent={sourceDisplaySet ? (
+              <SonadorSegmentationHeader portalContainer={portalContainer}
+                tooltipContent={<M3DLandmarkSummary state={landmarkStatus} />} dropdownMenuContent={sourceDisplaySet ? (
                 <DropdownMenuContent container={portalContainer} className="seg-dropdown-content">
                   <DropdownMenuItem onClick={panelOnOpenAsSegmentation}>
                     <Icons.ByName name="tab-segmentation" className="text-foreground h-4 w-4" />

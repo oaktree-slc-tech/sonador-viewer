@@ -2,7 +2,9 @@ import React, { Component } from 'react';
 import _ from 'lodash';
 import PropTypes from 'prop-types';
 
-import OHIF from '@ohif/core';
+import OHIF, { DicomMetadataStore } from '@ohif/core';
+import { Button, Icons } from '@ohif/ui-next';
+import { utils as cextUtils } from '@ohif/extension-cornerstone';
 import { LoadingIndicator, ViewOrientationMenu, applyViewOrientationToModelView } from '@ohif/extension-vtk';
 import { eventTypes as uiEvents } from '@ohif/ui';
 
@@ -23,9 +25,14 @@ import {
   registerM3DSegmentation,
   releaseM3DSegmentation,
   getM3DInstanceColor,
+  getM3DInstanceMetadata,
   listM3DInstanceSources,
 } from '../m3dCache';
 
+import { M3DLandmarkView } from '../landmarks/M3DLandmarkView.js';
+import { producerOf } from '../placement/modelEvidence.js';
+import { applyModelUnits } from '../placement/modelUnits.js';
+import { PRODUCER_CONTRACTS } from '../placement/producerContracts.js';
 import '../styles/LoadingIndicator.css';
 
 // -90deg X transform so the STL major axis points up and the model faces the viewer; without it
@@ -91,6 +98,7 @@ class OHIFDicomM3DViewport extends Component {
     // Reconcile the freshly-created scene against any existing presentation state (a second
     // viewport on the same series consumes state initialized — and possibly modified — elsewhere).
     this.syncModelPresentation();
+    this.startLandmarks();
 
     if (
       this.api.sceneData &&
@@ -136,6 +144,9 @@ class OHIFDicomM3DViewport extends Component {
       mimeType: this.props.viewportData?.displaySet?.m3dModelType,
     }).then((payload) => {
       const instance = hydrateM3DInstance(payload);
+      // Patient millimetres in the scene: the private mesh is scaled to its declared unit
+      const metadata = getM3DInstanceMetadata(series, sopInstanceUID);
+      applyModelUnits(instance, metadata, producerOf(metadata, PRODUCER_CONTRACTS));
       const model = {
         geometryId,
         m3dType: payload.type,
@@ -244,6 +255,47 @@ class OHIFDicomM3DViewport extends Component {
         this.api.setModelColor(segment.geometryId, segment.color);
       }
     });
+    if (this._landmarks) {
+      this._landmarks.schedule();
+    }
+  }
+
+  startLandmarks() {
+    // Landmark sets on the models: STL series only, once the scene exists
+    const landmarks = OHIF.DICOMSR && OHIF.DICOMSR.landmarks;
+    if (this._landmarks || !this.api || this.state.modelType !== MIMETYPE_STL || !landmarks || !this.api.addFrameListener) {
+      return;
+    }
+    this._landmarks = new M3DLandmarkView({
+      api: this.api,
+      viewId: this._viewportId,
+      getViewportIndex: () => this.props.viewportIndex,
+      displaySet: this.props.viewportData.displaySet,
+      getModels: () => this.state.models || [],
+      landmarks,
+      drawing: cextUtils.landmarkMarkers,
+      store: DicomMetadataStore,
+      producerContracts: PRODUCER_CONTRACTS,
+      displaySetService: this.props.servicesManager?.services?.displaySetService,
+      isActive: () => this.props.viewportIndex === this.props.activeViewportIndex,
+    });
+    this._landmarks.start();
+    this._landmarks.setOverlayEnabled(this.state.landmarksShown !== false);
+  }
+
+  stopLandmarks() {
+    if (this._landmarks) {
+      this._landmarks.dispose();
+      this._landmarks = null;
+    }
+  }
+
+  toggleLandmarks() {
+    const shown = this.state.landmarksShown === false;
+    this.setState({ landmarksShown: shown });
+    if (this._landmarks) {
+      this._landmarks.setOverlayEnabled(shown);
+    }
   }
 
   releaseM3DSegmentationState() {
@@ -384,6 +436,11 @@ class OHIFDicomM3DViewport extends Component {
   }
 
   componentDidUpdate(prevProps, prevState) {
+    // The side panel reports the active viewport's view
+    if (this._landmarks && prevProps.activeViewportIndex !== this.props.activeViewportIndex) {
+      this._landmarks.publishStatus();
+    }
+
     // Update m3D view
     const { viewportData } = this.props;
     const { displaySet } = viewportData;
@@ -397,6 +454,7 @@ class OHIFDicomM3DViewport extends Component {
     ) {
       // Remove DOM events and reference to previous API object
       this.removeDomEvents();
+      this.stopLandmarks();
       this.api = null;
 
       // Release the previous display set's cache references and dispose its per-viewport instances
@@ -464,6 +522,7 @@ class OHIFDicomM3DViewport extends Component {
 
     // Release cache references and dispose per-viewport instances, then drop the
     // presentation-state segmentation if this was the last viewport for the series
+    this.stopLandmarks();
     this.releaseAcquiredModels();
     this.releaseM3DSegmentationState();
 
@@ -494,8 +553,20 @@ class OHIFDicomM3DViewport extends Component {
               STL models only: they are in patient coordinates, which the presets name; a GLB scene
               has axes of its own. */}
           {isLoaded && modelType === MIMETYPE_STL && (
-            <div className="absolute top-2 left-2 z-10">
+            <div className="absolute top-2 left-2 z-10 flex items-center gap-1">
               <ViewOrientationMenu onSelect={(orientationId) => this.setViewOrientation(orientationId)} />
+              <Button
+                variant="ghost"
+                size="icon"
+                className={'appearance-none border-0 bg-transparent cursor-pointer hover:bg-accent text-primary h-8 w-8 rounded p-0'
+                  + (this.state.landmarksShown === false ? ' opacity-50' : '')}
+                aria-pressed={this.state.landmarksShown !== false}
+                aria-label="Landmarks on models"
+                title={this.state.landmarksShown === false ? 'Show landmarks on models' : 'Hide landmarks on models'}
+                onClick={(event) => { event.stopPropagation(); this.toggleLandmarks(); }}
+              >
+                <Icons.ByName name="tool-probe" className="h-6 w-6" />
+              </Button>
             </div>
           )}
           {this.state.isLoaded && this.state.statusMessage && (
@@ -506,6 +577,8 @@ class OHIFDicomM3DViewport extends Component {
               modelType={this.state.modelType}
               models={this.state.models}
               coordinateTransform={this.state.coordinateTransform}
+              // A layout change resizes the viewport without a window or sidebar event
+              observeResize
               onCreated={this.onModelLoaded}
               onInteractionStart={this.onInteractionStart}
               onInteractionChange={this.onInteractionChange}
