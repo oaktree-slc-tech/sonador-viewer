@@ -14,7 +14,6 @@ import ToolbarButton from './viewer/ToolbarButton.js';
 import {
   AboutContent,
   Checkbox,
-  CineDialog,
   ContextMenu,
   CustomSelect,
   ErrorPage,
@@ -127,7 +126,6 @@ export {
   Label,
   TextArea,
   TextInput,
-  CineDialog,
   ContextMenu,
   ViewportDownloadForm,
   ExpandableToolMenu,

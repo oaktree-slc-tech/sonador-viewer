@@ -4,7 +4,8 @@ import OHIF from '@ohif/core';
 
 import OHIFDicomM3DViewport from '../ohifComponents/OHIFDicomM3DViewport.js';
 
-const { setViewportActive, setViewportSpecificData } = OHIF.redux.actions;
+const { setViewportActive, setViewportSpecificData, setViewportCine } = OHIF.redux.actions;
+const { getViewportCine } = OHIF.redux.cine;
 
 const mapStateToProps = (state, ownProps) => {
   // Retrieve global viewport properties for volume rendering viewport
@@ -16,6 +17,8 @@ const mapStateToProps = (state, ownProps) => {
   return {
     activeViewportIndex: state.viewports.activeViewportIndex,
     isActive,
+    // The slot's CINE state (toolbar, playback, speed, selected animation)
+    cine: getViewportCine(state, viewportIndex),
   };
 };
 
@@ -28,6 +31,9 @@ const mapDispatchToProps = (dispatch, ownProps) => {
     },
     setViewportSpecificData: (data) => {
       dispatch(setViewportSpecificData(viewportIndex, data));
+    },
+    setViewportCine: (cine) => {
+      dispatch(setViewportCine(viewportIndex, cine));
     },
   };
 };

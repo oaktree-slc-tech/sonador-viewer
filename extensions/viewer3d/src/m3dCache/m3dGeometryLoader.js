@@ -21,6 +21,8 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader';
 
 import { MIMETYPE_GLB, MIMETYPE_STL } from '../sopClassHandlers/OHIFDicom3DSopClassHandler.js';
+import { prepareSonadorModels } from './glbModelMaterials.js';
+import { recordAuthoredAnimationNames } from '../threejs/clipPlayback.js';
 
 export const M3D_GEOMETRY_TYPE = {
   STL: 'M3D_STL',
@@ -116,6 +118,9 @@ async function parseDocument(docBytes, { mimeType, getStaticUrl }) {
       loader.setDRACOLoader(dracoLoader);
     }
     const gltf = await loader.parseAsync(toArrayBuffer(docBytes), '');
+    // Sonador models get their material once, on the template the viewports share
+    prepareSonadorModels(gltf.scene, gltf.parser);
+    recordAuthoredAnimationNames(gltf.animations, gltf.parser && gltf.parser.json && gltf.parser.json.animations);
     return {
       type: M3D_GEOMETRY_TYPE.GLB,
       parsed: { scene: gltf.scene, animations: gltf.animations || [] },

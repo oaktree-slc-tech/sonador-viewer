@@ -2,7 +2,6 @@ import { AboutContent } from './content/aboutContent/AboutContent';
 import { ViewportDownloadForm } from './content/viewportDownloadForm';
 import CustomSelect from './CustomSelect/CustomSelect';
 import { Checkbox } from './checkbox';
-import { CineDialog } from './cineDialog';
 import { ContextMenu } from './contextMenu';
 import { HotkeyField } from './customForm';
 import ErrorPage from './errorPage';
@@ -33,7 +32,6 @@ import DistortionFilterFlow from './DistortionFilter/DistortionFilter.js';
 export {
   ContextMenu,
   Checkbox,
-  CineDialog,
   ViewportDownloadForm,
   LayoutButton,
   LayoutChooser,

@@ -163,42 +163,40 @@ describe('OHIF Cornerstone Toolbar', () => {
     cy.get('@viewportInfoBottomRight').should('have.text', expectedText);
   });
 
-  it('checks if CINE tool will prompt a modal with working controls', () => {
+  it('checks if CINE tool opens a toolbar below the viewport with working controls', () => {
     cy.server();
     cy.route('GET', '/**/studies/**/').as('studies');
 
     //Click on button
     cy.get('@cineBtn').click();
 
-    // Verify if cine control overlay is being displayed
-    cy.get('.cine-controls').as('cineControls').should('be.visible');
+    // Verify that the viewport's CINE toolbar is displayed
+    cy.get('[data-cy="viewport-cine-toolbar"]').as('cineControls').should('be.visible');
 
-    //Test PLAY button
-    cy.get('[title="Play / Stop"]').then(($btn) => {
-      $btn.click();
-      cy.wait(100);
-      $btn.click();
-    });
+    //Test PLAY and STOP buttons
+    cy.get('@cineControls').find('[title="Play"]').click();
+    cy.wait(100);
+    cy.get('@cineControls').find('[title="Stop"]').click();
 
     let expectedText = 'Img: 1 1/26';
     cy.get('@viewportInfoBottomLeft', { timeout: 15000 }).should('not.have.text', expectedText);
 
     //Test SKIP TO FIRST IMAGE button
-    cy.get('[title="Skip to first Image"]').click().wait(1000);
+    cy.get('[title="Skip to first image"]').click().wait(1000);
     cy.get('@viewportInfoBottomLeft', { timeout: 15000 }).should('contain.text', expectedText);
 
     //Test NEXT IMAGE button
-    cy.get('[title="Next Image"]').click().wait(1000);
+    cy.get('[title="Next image"]').click().wait(1000);
     expectedText = 'Img: 2 2/26';
     cy.get('@viewportInfoBottomLeft', { timeout: 15000 }).should('contain.text', expectedText);
 
     //Test SKIP TO LAST IMAGE button
-    cy.get('[title="Skip to last Image"]').click().wait(2000);
+    cy.get('[title="Skip to last image"]').click().wait(2000);
     expectedText = 'Img: 27 26/26';
     cy.get('@viewportInfoBottomLeft', { timeout: 15000 }).should('contain.text', expectedText);
 
     //Test PREVIOUS IMAGE button
-    cy.get('[title="Previous Image"]').click().wait(1000);
+    cy.get('[title="Previous image"]').click().wait(1000);
     expectedText = 'Img: 26 25/26';
     cy.get('@viewportInfoBottomLeft', { timeout: 15000 }).should('contain.text', expectedText);
 
@@ -206,7 +204,7 @@ describe('OHIF Cornerstone Toolbar', () => {
     cy.get('@cineBtn')
       .click()
       .then(() => {
-        // Verify that cine control overlay is hidden
+        // Verify that the CINE toolbar is closed
         cy.get('@cineControls').should('not.exist');
       });
   });
