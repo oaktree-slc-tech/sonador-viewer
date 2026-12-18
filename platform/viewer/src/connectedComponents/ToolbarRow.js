@@ -16,7 +16,6 @@ import { withAppContext } from '../context/AppContext';
 import { useViewerSidePanels } from '../store/useViewerSidePanels';
 import { panelToOpenForEditor, rightPanelWithoutTab } from './segEditorPanelFollow';
 
-import ConnectedCineDialog from './ConnectedCineDialog';
 import ConnectedLayoutButton from './ConnectedLayoutButton';
 
 import styles from './ToolbarRow.module.scss';
@@ -159,12 +158,9 @@ class ToolbarRow extends Component {
     this.updateButtonGroups();
 
     if (activeContextsChanged) {
-      this.setState(
-        {
-          toolbarButtons: getVisibleToolbarButtons.call(this),
-        },
-        this.closeCineDialogIfNotApplicable
-      );
+      this.setState({
+        toolbarButtons: getVisibleToolbarButtons.call(this),
+      });
       this.followSegmentationEditor(prevProps.activeContexts);
     }
     this.closeRightPanelWithoutTab();
@@ -191,19 +187,6 @@ class ToolbarRow extends Component {
       state.onChangeSidePanel('right', panel);
     }
   }
-
-  closeCineDialogIfNotApplicable = () => {
-    const { dialog } = this.props;
-    let { dialogId, activeButtons, toolbarButtons } = this.state;
-    if (dialogId) {
-      const cineButtonPresent = toolbarButtons.find((button) => button.options && button.options.behavior === 'CINE');
-      if (!cineButtonPresent) {
-        dialog.dismiss({ id: dialogId });
-        activeButtons = activeButtons.filter((button) => button.options && button.options.behavior !== 'CINE');
-        this.setState({ dialogId: null, activeButtons });
-      }
-    }
-  };
 
   render() {
     const buttonComponents = getButtonComponents.call(this, this.state.toolbarButtons, this.state.activeButtons);
@@ -425,34 +408,9 @@ function getVisibleToolbarButtons() {
 }
 
 function handleBuiltIn(button) {
-  /* TODO: Keep cine button active until its unselected. */
-  const { dialog, t } = this.props;
-  const { dialogId } = this.state;
-  const { id, options } = button;
-
-  if (options.behavior === 'CINE') {
-    if (dialogId) {
-      dialog.dismiss({ id: dialogId });
-      this.setState((state) => ({
-        dialogId: null,
-        activeButtons: [...state.activeButtons.filter((button) => button.id !== id)],
-      }));
-    } else {
-      const spacing = 20;
-      const { x, y } = document.querySelector(`.ViewerMain`).getBoundingClientRect();
-      const newDialogId = dialog.create({
-        content: ConnectedCineDialog,
-        defaultPosition: {
-          x: x + spacing || 0,
-          y: y + spacing || 0,
-        },
-      });
-      this.setState((state) => ({
-        dialogId: newDialogId,
-        activeButtons: [...state.activeButtons, button],
-      }));
-    }
-  }
+  // CINE buttons are custom components: each opens the CINE toolbar of the active viewport
+  const { t } = this.props;
+  const { options } = button;
 
   if (options.behavior === 'DOWNLOAD_SCREEN_SHOT') {
     commandsManager.runCommand('showDownloadViewportModal', {

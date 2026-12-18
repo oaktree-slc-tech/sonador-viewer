@@ -24,21 +24,6 @@ const _isM3DModality = (viewportSpecificData = {}, activeViewportIndex) => {
 };
 
 
-const _isM3DAnimated = (viewportSpecificData = {}, activeViewportIndex) => {
-  // Determine if the active viewport supports M3D animations
-  try {
-    const vdata = viewportSpecificData[activeViewportIndex] || {};
-    const { m3d } = vdata;
-
-    return vdata && (m3d || {}).animations;
-  } catch (err) {
-    console.error(err);
-  }
-
-  return false;
-};
-
-
 function M3DToolbarButton({ toolbarClickCallback, button, isActive, className }) {
   const { id, label, icon } = button;
   const { viewportSpecificData, activeViewportIndex } = useSelector(redux.selectors.getActiveViewportData);
@@ -72,40 +57,5 @@ M3DToolbarButton.propTypes = {
   className: PropTypes.string,
 };
 
-function M3DAnimationControlToolbarButton({ toolbarClickCallback, button, isActive, className }) {
-  const { id, label, icon } = button;
-  const { viewportSpecificData, activeViewportIndex } = useSelector(redux.selectors.getActiveViewportData);
-
-  // Should the M3D button be visible
-  const isVisible = _isM3DAnimated(viewportSpecificData, activeViewportIndex);
-
-  return (
-    <>
-      {isVisible && (
-        <ToolbarButton
-          key={id}
-          id={id}
-          className={className}
-          label={label}
-          icon={icon}
-          onClick={(evt) => toolbarClickCallback(button, evt)}
-          isActive={isActive}
-        />
-      )}
-    </>
-  );
-}
-
-
-M3DAnimationControlToolbarButton.propTypes = {
-  parentContext: PropTypes.object.isRequired,
-  toolbarClickCallback: PropTypes.func.isRequired,
-  button: PropTypes.object.isRequired,
-  activeButtons: PropTypes.oneOfType([PropTypes.object.isRequired, PropTypes.array.isRequired]).isRequired,
-  isActive: PropTypes.bool,
-  className: PropTypes.string,
-};
-
-
 export default M3DToolbarButton;
-export { M3DToolbarButton, M3DAnimationControlToolbarButton };
+export { M3DToolbarButton };

@@ -10,7 +10,9 @@ import {
   SET_VIEWPORT_ACTIVE,
   SET_VIEWPORT_LAYOUT,
   SET_VIEWPORT_LAYOUT_AND_DATA,
+  SET_VIEWPORT_CINE,
 } from '../constants/ActionTypes';
+import { nextCine, placesAnotherSeries } from '../cine.js';
 
 setAutoFreeze(false);
 
@@ -25,6 +27,15 @@ export const DEFAULT_STATE = {
 };
 
 
+/**
+ * A copy of the slots, one level deep. A slot holds a display set's keys, and some of their values
+ * are metadata class instances (`series`) whose state lives in non-enumerable properties: a deep
+ * clone keeps their methods but drops that state, so they are kept by reference.
+ */
+const copySlots = (viewportSpecificData = {}) =>
+  _.mapValues(viewportSpecificData, slot => (slot && typeof slot === 'object' ? { ...slot } : slot));
+
+
 const findActiveViewportSpecificData = (numRows, numColumns, currentViewportSpecificData = {}) => {
   /**
   *  Take the new number of Rows and Columns, delete all not used viewport data and also set
@@ -37,7 +48,7 @@ const findActiveViewportSpecificData = (numRows, numColumns, currentViewportSpec
   */
 
   const numberOfViewports = numRows * numColumns;
-  const viewportSpecificData = _.cloneDeep(currentViewportSpecificData);
+  const viewportSpecificData = copySlots(currentViewportSpecificData);
 
   // Guard against malformed dimensions (a missing/misspelled numRows or numColumns makes this
   // NaN). Every NaN comparison below is false, so the stale data would be kept silently.
@@ -159,6 +170,13 @@ const viewports = (state = DEFAULT_STATE, action) => {
         draftState.viewportSpecificData[action.viewportIndex] =
           draftState.viewportSpecificData[action.viewportIndex] || {};
 
+        // Another series resets the slot: its CINE toolbar closes and playback stops
+        const slot = draftState.viewportSpecificData[action.viewportIndex];
+        if (placesAnotherSeries(slot, action.viewportSpecificData)) {
+          delete slot.cine;
+          delete slot.m3d;
+        }
+
         Object.keys(action.viewportSpecificData).forEach((key) => {
           draftState.viewportSpecificData[action.viewportIndex][key] = action.viewportSpecificData[key];
         });
@@ -176,6 +194,21 @@ const viewports = (state = DEFAULT_STATE, action) => {
     }
 
     /**
+     * Changes the CINE state of a slot (cine.js).
+     *
+     * @return {Object} New state.
+     */
+    case SET_VIEWPORT_CINE: {
+      return produce(state, (draftState) => {
+        const slot = draftState.viewportSpecificData[action.viewportIndex];
+        if (!slot) {
+          return;
+        }
+        slot.cine = nextCine(slot.cine, action.cine);
+      });
+    }
+
+    /**
      * Sets viewport specific data of active/any viewport.
      *
      * @return {Object} New state.
@@ -188,7 +221,7 @@ const viewports = (state = DEFAULT_STATE, action) => {
       const layout = _.cloneDeep(state.layout);
       const viewportIndex = useActiveViewport ? state.activeViewportIndex : action.viewportIndex;
 
-      let viewportSpecificData = _.cloneDeep(state.viewportSpecificData);
+      let viewportSpecificData = copySlots(state.viewportSpecificData);
       viewportSpecificData[viewportIndex] = {
         ...action.viewportSpecificData,
       };
@@ -206,7 +239,7 @@ const viewports = (state = DEFAULT_STATE, action) => {
      * @return {Object} New state.
      */
     case CLEAR_VIEWPORT: {
-      let viewportSpecificData = _.cloneDeep(state.viewportSpecificData);
+      let viewportSpecificData = copySlots(state.viewportSpecificData);
 
       if (action.viewportIndex) {
         viewportSpecificData[action.viewportIndex] = {};

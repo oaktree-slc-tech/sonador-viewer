@@ -14,6 +14,7 @@ import {
 } from '@cornerstonejs/tools';
 
 import M3DModelView from '../threejs/M3DModelView.js';
+import M3DCineToolbar, { applyCineToModelView } from '../components/M3DCineToolbar.js';
 import { getActionStatus, subscribeActionStatus } from '../actionStatus.js';
 import { MIMETYPE_STL } from '../sopClassHandlers/OHIFDicom3DSopClassHandler.js';
 import {
@@ -52,6 +53,8 @@ class OHIFDicomM3DViewport extends Component {
     activeViewportIndex: PropTypes.number,
     setViewportActive: PropTypes.func,
     setViewportSpecificData: PropTypes.func,
+    setViewportCine: PropTypes.func,
+    cine: PropTypes.object,
     getStaticUrl: PropTypes.func,
     servicesManager: PropTypes.object,
   };
@@ -63,8 +66,6 @@ class OHIFDicomM3DViewport extends Component {
     modelCount: 0,
     error: null,
     isLoaded: false,
-    cinePlaying: false,
-    cineFrameRate: 60,
     percentComplete: 0,
   };
 
@@ -84,6 +85,11 @@ class OHIFDicomM3DViewport extends Component {
     this._viewportId = OHIF.utils.guid();
     this._acquiredModels = [];
 
+    // Each load of a display set has its own generation; a load that finishes after the slot was
+    // given another series (or the viewport unmounted) changes nothing
+    this._loadGeneration = 0;
+    this._loadGeometryIds = new Set();
+
     // Presentation-state segmentation for STL series (m3dSegmentationState.js)
     this._segmentationId = null;
     this._segmentationSeriesUID = null;
@@ -100,19 +106,16 @@ class OHIFDicomM3DViewport extends Component {
     this.syncModelPresentation();
     this.startLandmarks();
 
+    // A GLB with animations supports CINE (the button reads m3d.animations); the slot's CINE state
+    // is applied to the new scene
     if (
       this.api.sceneData &&
       this.api.sceneData.animations &&
       this.api.sceneData.animations.length &&
       _.isFunction(this.props.setViewportSpecificData)
     ) {
-      this.props.setViewportSpecificData({
-        m3d: { animations: true },
-        cine: {
-          isPlaying: this.state.cinePlaying,
-          cineFrameRate: this.state.cineFrameRate,
-        },
-      });
+      this.props.setViewportSpecificData({ m3d: { animations: true } });
+      applyCineToModelView(this.api, this.props.cine);
     }
 
     // Bind DOM events
@@ -128,7 +131,11 @@ class OHIFDicomM3DViewport extends Component {
     }
   }
 
-  acquireModel({ sopInstanceUID, series, fetchRawData }) {
+  isCurrentLoad(generation) {
+    return !this._unmounted && generation === this._loadGeneration;
+  }
+
+  acquireModel({ sopInstanceUID, series, fetchRawData, generation = this._loadGeneration }) {
     // Acquire a model from the M3D geometry cache (cache-first; `fetchRawData` runs only on a miss)
     // and hydrate a private per-viewport Three.js instance from the shared cached payload. The
     // display colour comes from the series metadata, so it is usable on a cache hit.
@@ -143,6 +150,13 @@ class OHIFDicomM3DViewport extends Component {
       sopInstanceUID,
       mimeType: this.props.viewportData?.displaySet?.m3dModelType,
     }).then((payload) => {
+      if (!this.isCurrentLoad(generation)) {
+        // A late load: drop its reference, unless the current load holds the same model
+        if (this._unmounted || !this._loadGeometryIds.has(geometryId)) {
+          releaseGeometry(geometryId, this._viewportId);
+        }
+        return null;
+      }
       const instance = hydrateM3DInstance(payload);
       // Patient millimetres in the scene: the private mesh is scaled to its declared unit
       const metadata = getM3DInstanceMetadata(series, sopInstanceUID);
@@ -317,8 +331,12 @@ class OHIFDicomM3DViewport extends Component {
     const { displaySet, studies } = this.props.viewportData;
     const { series } = displaySet;
     const _component = this;
+    const generation = ++this._loadGeneration;
 
     const applyModel = (model, extra) => {
+      if (!model || !_component.isCurrentLoad(generation)) {
+        return;
+      }
       _component.setState({
         models: [model],
         modelType: model.modelType,
@@ -330,6 +348,9 @@ class OHIFDicomM3DViewport extends Component {
     };
 
     const onError = (error) => {
+      if (!_component.isCurrentLoad(generation)) {
+        return;
+      }
       _component.setState({ error });
       throw new Error(error);
     };
@@ -337,6 +358,7 @@ class OHIFDicomM3DViewport extends Component {
     // One source per instance: inline binary or a single fetch for a single-instance series, one
     // fetch per instance otherwise (m3dInstanceSources)
     const sources = listM3DInstanceSources(displaySet, studies);
+    this._loadGeometryIds = new Set(sources.map(({ sopInstanceUID }) => getM3DGeometryId(sopInstanceUID)));
     if (!sources.length) {
       return;
     }
@@ -345,13 +367,16 @@ class OHIFDicomM3DViewport extends Component {
     if (sources.length === 1) {
       // Retrieve the single model file (from the remote server only on a cache miss)
       const [{ sopInstanceUID, fetchRawData }] = sources;
-      this.acquireModel({ sopInstanceUID, series, fetchRawData })
+      this.acquireModel({ sopInstanceUID, series, fetchRawData, generation })
         .then((model) => applyModel(model), onError);
       return;
     }
 
     sources.forEach(({ sopInstanceUID, fetchRawData }) => {
-      _component.acquireModel({ sopInstanceUID, series, fetchRawData }).then((model) => {
+      _component.acquireModel({ sopInstanceUID, series, fetchRawData, generation }).then((model) => {
+        if (!model || !_component.isCurrentLoad(generation)) {
+          return;
+        }
         // Use functional setState to avoid stale state reads when multiple
         // acquire promises resolve within the same React 18 batch.
         _component.setState(prevState => {
@@ -463,62 +488,39 @@ class OHIFDicomM3DViewport extends Component {
       this.releaseAcquiredModels();
       this.releaseM3DSegmentationState();
 
-      // Clear actively loaded model and reset CINE controls
+      // Clear the loaded model. The slot's CINE state was reset with the new series (viewports
+      // reducer); the new scene says whether it has animations once it is loaded.
       this.setState({
         isLoaded: false,
         byteArray: null,
         models: [],
+        modelType: '',
         error: null,
-        cinePlaying: false,
-        cineFrameRate: 60,
         percentComplete: 0,
       });
       if (this.props.setViewportSpecificData && _.isFunction(this.props.setViewportSpecificData)) {
-        this.props.setViewportSpecificData({
-          m3d: {},
-          cine: {
-            isPlaying: this.state.cinePlaying,
-            cineFrameRate: this.state.cineFrameRate,
-          },
-        });
+        this.props.setViewportSpecificData({ m3d: {} });
       }
 
       // Load new model instance
       this.fetchModel();
     }
 
-    // Update current display set
-    else {
-      const { m3d, cine } = viewportData.displaySet || {};
-
-      const { isPlaying, cineFrameRate } = cine || {};
-
-      if (m3d || {}.animations) {
-        // Start animation playback
-        if (isPlaying && this.api) {
-          this.api.startAnimationPlayback();
-        }
-
-        // Stop animation playback
-        if (!isPlaying && this.api) {
-          this.api.stopAnimationPlayback();
-        }
-
-        // Set animation frame rate
-        if (cineFrameRate && this.api) {
-          this.api.setAnimationFrameRate(cine.cineFrameRate);
-        }
-      }
+    // Same display set: apply the slot's CINE state to the scene
+    else if (this.api && prevProps.cine !== this.props.cine) {
+      applyCineToModelView(this.api, this.props.cine);
     }
   }
 
   componentWillUnmount() {
     // Remove event handlers and reactive logic for viewport
 
-    // Clear viewport specific state
-    if (this.props.setViewportSpecificData && _.isFunction(this.props.setViewportSpecificData)) {
-      this.props.setViewportSpecificData({ m3d: {}, cine: {} });
-    }
+    // Loads still pending change nothing
+    this._unmounted = true;
+
+    // The slot is not written: SET_VIEWPORT would add a layout entry for a slot the layout has
+    // dropped (a study reload empties it) and mount the series again. Placing another series
+    // resets the slot's CINE and M3D state (viewports reducer).
 
     // Release cache references and dispose per-viewport instances, then drop the
     // presentation-state segmentation if this was the last viewport for the series
@@ -541,10 +543,11 @@ class OHIFDicomM3DViewport extends Component {
 
   render() {
     const { percentComplete, modelCount, isLoaded, modelType } = this.state;
-    const style = { width: '100%', height: '100%', position: 'relative' };
+    // The CINE toolbar docks below the canvas: while it is open the canvas is shorter by its height
+    const style = { width: '100%', flex: '1 1 0', minHeight: 0, position: 'relative' };
 
     return (
-      <>
+      <div style={{ display: 'flex', flexDirection: 'column', width: '100%', height: '100%' }}>
         <div className="ohif-m3d-model-container" style={style} onClick={this.onInteractionStart}>
           {!isLoaded && (
             <LoadingIndicator percentComplete={modelCount && modelCount > 1 ? percentComplete : undefined} />
@@ -587,7 +590,10 @@ class OHIFDicomM3DViewport extends Component {
             />
           )}
         </div>
-      </>
+        {isLoaded && this.api && (
+          <M3DCineToolbar api={this.api} cine={this.props.cine} setViewportCine={this.props.setViewportCine} />
+        )}
+      </div>
     );
   }
 }

@@ -6,6 +6,7 @@ describe('actions', () => {
     const expectedExports = [
       'setViewportActive',
       'setViewportSpecificData',
+      'setViewportCine',
       'setViewportLayoutAndData',
       'setLayout',
       'clearViewportSpecificData',

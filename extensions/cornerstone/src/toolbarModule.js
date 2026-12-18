@@ -25,6 +25,7 @@ import { LocalCacheToolbarButton } from './toolbarComponents/LocalCacheToolbarBu
 import { CreateSegmentationToolbarButton } from './toolbarComponents/CreateSegmentationToolbarButton.js';
 import { DownloadStudyToolbarButton } from './toolbarComponents/DownloadStudyToolbarButton.js';
 import { RemoveStudyToolbarButton } from './toolbarComponents/RemoveStudyToolbarButton.js';
+import { CineToolbarButton } from './toolbarComponents/CineToolbarButton.js';
 import toolbarUITypes from './toolbarUITypes';
 
 /* TODO: Export enums through a extension manager. */
@@ -172,9 +173,11 @@ const definitions = [
     ]
   },
   {
+    // Opens and closes the CINE toolbar docked below the active viewport
     id: 'Cine',
     label: 'CINE',
     icon: 'youtube',
+    CustomComponent: CineToolbarButton,
     type: TOOLBAR_BUTTON_TYPES.BUILT_IN,
     options: {
       behavior: TOOLBAR_BUTTON_BEHAVIORS.CINE,

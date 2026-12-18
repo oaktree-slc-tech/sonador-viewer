@@ -40,6 +40,7 @@ import {
 } from './ToolButton';
 import { ToolSettings } from './OHIFToolSettings';
 import { LayoutSelector } from './LayoutSelector';
+import { ViewportCineToolbar } from './ViewportCineToolbar';
 export { DataRow, DataRowActions } from './DataRow';
 export { default as LabellingFlow } from './Labelling';
 
@@ -82,4 +83,5 @@ export {
   ToolButton, ToolButtonList, ToolButtonListDefault, ToolButtonListDropDown, ToolButtonListItem, ToolButtonListDivider,
   ToolSettings,
   LayoutSelector,
+  ViewportCineToolbar,
 }

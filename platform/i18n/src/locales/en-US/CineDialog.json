@@ -1,8 +1,20 @@
 {
+  "{{number}}. {{name}}": "{{number}}. {{name}}",
+  "Animation": "Animation",
+  "Animation {{number}}": "Animation {{number}}",
+  "fps": "fps",
+  "Frame rate": "Frame rate",
+  "Go to the end": "Go to the end",
+  "Go to the start": "Go to the start",
   "Next image": "$t(Common:Next) $t(Common:Image)",
+  "Next keyframe": "Next keyframe",
+  "Play": "$t(Common:Play)",
   "Play / Stop": "$t(Common:Play) / $t(Common:Stop)",
+  "Playback": "Playback",
   "Previous image": "$t(Common:Previous) $t(Common:Image)",
+  "Previous keyframe": "Previous keyframe",
   "Skip to first image": "Skip to first $t(Common:Image)",
   "Skip to last image": "Skip to last $t(Common:Image)",
-  "fps": "fps"
+  "Speed": "Speed",
+  "Stop": "$t(Common:Stop)"
 }

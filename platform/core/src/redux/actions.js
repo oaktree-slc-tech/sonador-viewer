@@ -13,6 +13,7 @@ import {
   SET_VIEWPORT_ACTIVE,
   SET_VIEWPORT_LAYOUT,
   SET_VIEWPORT_LAYOUT_AND_DATA,
+  SET_VIEWPORT_CINE,
 } from './constants/ActionTypes.js';
 
 
@@ -33,6 +34,14 @@ export const setViewportSpecificData = (viewportIndex, viewportSpecificData) => 
   type: SET_VIEWPORT,
   viewportIndex,
   viewportSpecificData,
+});
+
+
+/** Changes the CINE state of a slot (cine.js): `cine` holds the keys to change */
+export const setViewportCine = (viewportIndex, cine) => ({
+  type: SET_VIEWPORT_CINE,
+  viewportIndex,
+  cine,
 });
 
 
@@ -136,6 +145,7 @@ const actions = {
    */
   setViewportActive,
   setViewportSpecificData,
+  setViewportCine,
   setViewportLayoutAndData,
   setLayout,
   clearViewportSpecificData,

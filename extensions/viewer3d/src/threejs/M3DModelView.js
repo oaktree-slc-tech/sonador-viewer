@@ -48,8 +48,10 @@ import CameraControls from 'camera-controls';
 CameraControls.install({ THREE });
 
 import { MIMETYPE_GLB, MIMETYPE_STL } from '../sopClassHandlers/OHIFDicom3DSopClassHandler.js';
+import { lightAuthoredMaterials } from '../m3dCache/glbModelMaterials.js';
 import { accumulateOrthographicZoom } from './cameraControlsFixes.js';
 import { POINTER_BUTTONS, TrackballRotation, trackballRotate } from './trackballRotation.js';
+import { ClipPlayback } from './clipPlayback.js';
 
 // Fitted views keep this much room around the models (Cornerstone3D's inset multiplier)
 const FIT_MARGIN = 1.1;
@@ -105,11 +107,6 @@ export default class M3DModelView extends Component {
     // button turns the camera about its own up and right axes with no clamp, as Cornerstone3D's
     // TrackballRotateTool does, so the view handles like the VTK 3D viewports.
     rotation: PropTypes.oneOf(['orbit', 'trackball']),
-  };
-
-  state = {
-    cinePlaying: false,
-    timeScale: 1,
   };
 
   static defaultProps = {
@@ -170,12 +167,10 @@ export default class M3DModelView extends Component {
       return renderer;
     }
 
-    renderer.outputEncoding;
     renderer.outputColorSpace = SRGBColorSpace;
     renderer.toneMapping = ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.25;
 
-    renderer.physicallyCorrectLights = true;
     renderer.setClearColor(0x000000, 1);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = PCFSoftShadowMap;
@@ -346,15 +341,16 @@ export default class M3DModelView extends Component {
     // Initialize scene instance
     const { env } = this.props;
 
+    // The environment light of a GLB scene. It is not the scene's environment: it is given to the
+    // authored materials only, and Sonador models are lit as STL models are (glbModelMaterials.js).
     const scene = new Scene();
     if (generator && this.props.modelType === MIMETYPE_GLB) {
-      scene.environment = generator.fromScene(
+      this.environment = generator.fromScene(
         new RoomEnvironment(),
         env.sigma || 0
       ).texture;
     }
 
-    // Initialize environment
     return scene;
   }
 
@@ -909,62 +905,58 @@ export default class M3DModelView extends Component {
     this.renderer.render(this.scene, this.camera);
   }
 
-  startAnimationPlayback(animation) {
-    // Begin animation playback
-    const { cinePlaying } = this.state;
+  // Animation playback (CINE toolbar): the animations of a GLB scene, selected by their index in
+  // the file (clipPlayback.js). Times are in authored clip time; the speed scales playback only.
 
-    // Ensure that there are animations and a mixer
-    if (!this.sceneData || !(this.sceneData.animations || []).length) {
-      throw new Error(
-        'Unable to begin animation playback. No animations are defined in the scene.'
-      );
+  getAnimations() {
+    return this.playback ? this.playback.animations : [];
+  }
+
+  getAnimationState() {
+    // { index, time, duration, playing } of the selected animation, or null without animations
+    if (!this.playback) {
+      return null;
     }
+    const { selectedIndex, time, duration, playing } = this.playback;
+    return { index: selectedIndex, time, duration, playing };
+  }
 
-    if (!this.mixer) {
-      throw new Error('Unable to begin animation playback. No mixer defined.');
+  selectAnimation(index) {
+    return this.playback ? this.playback.select(index) : false;
+  }
+
+  startAnimationPlayback() {
+    if (!this.playback) {
+      throw new Error('Unable to begin animation playback. No animations are defined in the scene.');
     }
-
-    if (!cinePlaying) {
-      animation = animation || this.sceneData.animations[0];
-
-      // The time paused must not count as one frame
+    if (!this.playback.playing) {
+      // The time stopped must not count as one frame
       this.clock.update();
+      this.playback.play();
+    }
+  }
 
-      // Initialize animation and begin playback
-      if (!this.cineAction) {
-        this.cineAction = this.mixer.clipAction(animation);
-        this.cineAction.play();
-      }
-
-      this.setState({ cinePlaying: true });
+  stopAnimationPlayback() {
+    if (this.playback) {
+      this.playback.stop();
     }
   }
 
   setAnimationFrameRate(frate) {
-    // Change the time scale of the animation
-    const { deviceRenderDefault } = this.props;
-    let timeScale = frate / deviceRenderDefault;
-
-    if (this.mixer) {
-      this.mixer.timeScale = timeScale;
+    // The slider value over the device's frame rate: 60 is real time
+    if (this.playback) {
+      this.playback.setSpeed(frate / this.props.deviceRenderDefault);
     }
-
-    this.setState({ timeScale: timeScale });
   }
 
-  stopAnimationPlayback() {
-    const { cinePlaying } = this.state;
-    if (cinePlaying) {
-      this.clock.running = false;
-      this.setState({ cinePlaying: false });
-    }
+  stepAnimation(direction) {
+    // 'first' | 'previous' | 'next' | 'last' (keyframes of the selected animation)
+    return this.playback ? this.playback.step(direction) : false;
   }
 
   animate() {
     // Begin scene playback: animation, interaction, and render loop
     if (this.model && !this._renderingPaused && !this._unmounted) {
-      const { cinePlaying } = this.state;
-
       // Animate the model
       window.requestAnimationFrame(this.animate.bind(this));
 
@@ -973,8 +965,8 @@ export default class M3DModelView extends Component {
       this.clock.update();
       const delta = this.clock.getDelta();
 
-      if (cinePlaying) {
-        this.mixer.update(delta);
+      if (this.playback) {
+        this.playback.update(delta);
       }
 
       // Update navigation, let overlays follow the camera, and re-render
@@ -999,14 +991,19 @@ export default class M3DModelView extends Component {
 
     // Load model data from file
     await this.loadModelData();
+    if (this._unmounted) {
+      return;
+    }
+    this._restoreMaterials = lightAuthoredMaterials(this.model, this.environment);
 
-    // Initialize mixer
+    // Initialize mixer and the playback of the scene's animations
     if (
       this.sceneData &&
       this.sceneData.animations &&
       this.sceneData.animations.length
     ) {
       this.mixer = this.initMixer(this.model);
+      this.playback = new ClipPlayback(this.mixer, this.sceneData.animations);
     }
 
     // Create scene and controls
@@ -1035,6 +1032,10 @@ export default class M3DModelView extends Component {
         startAnimationPlayback: this.startAnimationPlayback.bind(this),
         stopAnimationPlayback: this.stopAnimationPlayback.bind(this),
         setAnimationFrameRate: this.setAnimationFrameRate.bind(this),
+        getAnimations: this.getAnimations.bind(this),
+        getAnimationState: this.getAnimationState.bind(this),
+        selectAnimation: this.selectAnimation.bind(this),
+        stepAnimation: this.stepAnimation.bind(this),
         getModelInstance: this.getModelInstance.bind(this),
         setModelVisibility: this.setModelVisibility.bind(this),
         setModelWireframe: this.setModelWireframe.bind(this),
@@ -1072,7 +1073,22 @@ export default class M3DModelView extends Component {
     // WebGL context (browsers cap the number of live contexts, so views that come and go must not
     // leak them). Models are released by their owners.
     this._unmounted = true;
+    if (this._restoreMaterials) {
+      this._restoreMaterials();
+      this._restoreMaterials = null;
+    }
+    if (this.environment) {
+      this.environment.dispose();
+      this.environment = null;
+    }
+    if (this.generator && this.generator.dispose) {
+      this.generator.dispose();
+    }
     this.model = undefined;
+    if (this.mixer) {
+      this.mixer.stopAllAction();
+    }
+    this.playback = null;
     this._frameListeners = null;
     if (this._resizeObserver) {
       this._resizeObserver.disconnect();

@@ -8,6 +8,7 @@ import OHIFCornerstoneViewportOverlay from './components/OHIFCornerstoneViewport
 import SeriesTagHoverTooltip from './components/SeriesTagHoverTooltip';
 import checkForSRAnnotations from './tools/checkForSRAnnotations';
 import ConnectedCornerstoneViewport from './ConnectedCornerstoneViewport';
+import CornerstoneCineToolbar, { useCineToolbarResize } from './components/CornerstoneCineToolbar';
 import { uiNotificationService } from '@ohif/core';
 
 const { DisplaySetApi } = OHIF.display;
@@ -146,6 +147,8 @@ export default function OHIFCornerstoneViewport({
     }
   };
 
+  useCineToolbarResize(viewportIndex);
+
   useEffect(() => {
     setStateFromProps();
 
@@ -211,30 +214,34 @@ export default function OHIFCornerstoneViewport({
     );
   };
 
+  // The CINE toolbar docks below the canvas: while it is open the canvas is shorter by its height
   return (
-    <>
-      <ConnectedCornerstoneViewport
-        viewportIndex={viewportIndex}
-        imageIds={imageIds}
-        imageIdIndex={currentImageIdIndex}
-        onNewImageDebounced={newImageHandler}
-        onNewImageDebounceTime={300}
-        viewportOverlayComponent={overlay}
-        stackPrefetch={stackPrefetch}
-        isStackPrefetchEnabled={isStackPrefetchEnabled}
-        {...customProps}
-      />
-      {children?.map((child, index) => {
-        if (child) {
-          return React.cloneElement(child, {
-            viewportIndex: viewportIndex,
-            key: index,
-          });
-        }
+    <div style={{ display: 'flex', flexDirection: 'column', width: '100%', height: '100%' }}>
+      <div style={{ position: 'relative', flex: '1 1 0', minHeight: 0 }}>
+        <ConnectedCornerstoneViewport
+          viewportIndex={viewportIndex}
+          imageIds={imageIds}
+          imageIdIndex={currentImageIdIndex}
+          onNewImageDebounced={newImageHandler}
+          onNewImageDebounceTime={300}
+          viewportOverlayComponent={overlay}
+          stackPrefetch={stackPrefetch}
+          isStackPrefetchEnabled={isStackPrefetchEnabled}
+          {...customProps}
+        />
+        {children?.map((child, index) => {
+          if (child) {
+            return React.cloneElement(child, {
+              viewportIndex: viewportIndex,
+              key: index,
+            });
+          }
 
-        return null;
-      })}
-    </>
+          return null;
+        })}
+      </div>
+      <CornerstoneCineToolbar viewportIndex={viewportIndex} />
+    </div>
   );
 }
 

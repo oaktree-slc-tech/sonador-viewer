@@ -20,6 +20,7 @@ import SonadorSegmentationHeader from './components/SonadorSegmentationHeader';
 import DicomTagBrowser from './components/DicomTagBrowser/DicomTagBrowser';
 import { Toolbox } from './utils/Toolbox';
 import { Toolbar } from './Toolbar';
+import { createCineToolbarButton } from './toolbarComponents/CineToolbarButton.js';
 
 import toolbarModule from './toolbarModule';
 import commandsModule from './commandsModule';
@@ -42,6 +43,8 @@ const components = {
   DicomTagBrowser,
   Toolbox,
   Toolbar,
+  // The CINE button of a viewport type (toolbarComponents/CineToolbarButton)
+  createCineToolbarButton,
 }
 
 

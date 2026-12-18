@@ -9,6 +9,7 @@ jest.mock('./toolbarComponents/LocalCacheToolbarButton.js', () => ({ LocalCacheT
 jest.mock('./toolbarComponents/CreateSegmentationToolbarButton.js', () => ({ CreateSegmentationToolbarButton: () => null }));
 jest.mock('./toolbarComponents/DownloadStudyToolbarButton.js', () => ({ DownloadStudyToolbarButton: () => null }));
 jest.mock('./toolbarComponents/RemoveStudyToolbarButton.js', () => ({ RemoveStudyToolbarButton: () => null }));
+jest.mock('./toolbarComponents/CineToolbarButton.js', () => ({ CineToolbarButton: () => null }));
 jest.mock('./toolbarUITypes', () => ({}));
 
 import toolbarModule from './toolbarModule';

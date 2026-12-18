@@ -47,6 +47,7 @@ jest.mock('./state', () => ({ getEnabledElement: () => undefined }));
 jest.mock('./tools/imagePlaneOf', () => ({ __esModule: true, default: () => undefined }));
 jest.mock('./components/OHIFCornerstoneViewportOverlay', () => () => null);
 jest.mock('./components/SeriesTagHoverTooltip', () => () => null);
+jest.mock('./components/CornerstoneCineToolbar', () => ({ __esModule: true, default: () => null, useCineToolbarResize: () => {} }));
 jest.mock('./tools/checkForSRAnnotations', () => () => {});
 // The viewport's child: the stack and the index it is given
 jest.mock('./ConnectedCornerstoneViewport', () => (props) => {
